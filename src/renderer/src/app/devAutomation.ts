@@ -36,6 +36,8 @@ type Step =
   | { select: number[] }
   | { shiftClick: { x: number; y: number } }
   | { logState: true }
+  | { clickText: string }
+  | { windowSize: { w: number; h: number } }
   | { screenshot: string }
   | { quit: true }
 
@@ -104,6 +106,12 @@ export async function runDevScript(): Promise<void> {
         document.querySelector('.lv')!.dispatchEvent(
           new MouseEvent('click', { bubbles: true, cancelable: true, shiftKey: true, button: 0, clientX: stage.left + s.shiftClick.x * stage.width, clientY: stage.top + s.shiftClick.y * stage.height })
         )
+      } else if ('clickText' in s) {
+        const b = Array.from(document.querySelectorAll('button')).find((x) => x.textContent?.trim().startsWith(s.clickText))
+        if (!b) throw new Error('clickText: not found ' + s.clickText)
+        b.click()
+      } else if ('windowSize' in s) {
+        window.resizeTo(s.windowSize.w, s.windowSize.h)
       } else if ('logState' in s) {
         const p = getProject()
         const ui = useUiStore.getState()

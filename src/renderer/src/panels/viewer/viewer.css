@@ -342,19 +342,15 @@
 /* ---------- Viewer toolbar ---------- */
 .vt {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 4px;
-  height: 36px;
-  padding: 0 8px;
+  gap: 4px 0;
+  min-height: 36px;
+  padding: 5px 8px;
   background: var(--panel);
   border-bottom: 1px solid var(--border);
-  overflow-x: auto;
-  overflow-y: hidden;
-  scrollbar-width: none;
+  container-type: inline-size;
   flex: none;
-}
-.vt::-webkit-scrollbar {
-  display: none;
 }
 .vt-group {
   display: flex;
@@ -449,4 +445,29 @@
   15% { transform: scale(1); opacity: 1; }
   75% { opacity: 1; }
   100% { opacity: 0; }
+}
+
+.vt .vt-badge {
+  min-width: 14px;
+  padding: 0 4px;
+  border-radius: 7px;
+  background: var(--accent);
+  color: var(--accent-text);
+  font-size: 10px;
+  line-height: 14px;
+  text-align: center;
+}
+.vt .vt-caret {
+  opacity: 0.7;
+  margin-left: 1px;
+}
+/* Narrow viewer: drop group labels and the text on icon buttons (titles still explain them). */
+@container (max-width: 980px) {
+  .vt .vt-label,
+  .vt .vt-text {
+    display: none;
+  }
+  .vt-group {
+    padding: 0 6px;
+  }
 }

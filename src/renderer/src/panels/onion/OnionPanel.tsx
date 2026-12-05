@@ -5,13 +5,11 @@ import { fileUrl } from '@shared/ipc'
 import { useProject, onionLayers, type OnionLayer } from '@/state/selectors'
 import { updateOnion, togglePinnedOnion } from '@/state/actions'
 import { absPath } from '@/state/projectStore'
-import { Panel, Row, Segmented, Select, Slider, Toggle, Button } from '@/ui/primitives'
+import { Panel, Row, Segmented, NumberStepper, Slider, Toggle, Button } from '@/ui/primitives'
 import './onion.css'
 
-const FRAME_OPTIONS = [
-  { value: '0', label: 'Off' },
-  ...Array.from({ length: 10 }, (_, i) => ({ value: String(i + 1), label: i === 0 ? 'Last frame' : `Last ${i + 1} frames` }))
-]
+/** The compositor blends up to 32 onion layers (auto + pinned). */
+const MAX_LAST_N = 32
 
 const MODE_OPTIONS: { value: OnionMode; label: string; title: string }[] = [
   { value: 'blend', label: 'Blend', title: 'Blend onion frames over live at the chosen strength' },
@@ -39,10 +37,13 @@ export function OnionPanel(): ReactNode {
     >
       <div className={o.enabled ? undefined : 'onion-off'}>
         <Row label="Frames">
-          <Select
-            value={String(Math.min(10, o.lastN))}
-            options={FRAME_OPTIONS}
-            onChange={(v) => updateOnion({ lastN: Number(v) })}
+          <NumberStepper
+            value={Math.min(MAX_LAST_N, o.lastN)}
+            min={0}
+            max={MAX_LAST_N}
+            onChange={(v) => updateOnion({ lastN: v })}
+            suffix={o.lastN === 0 ? 'off' : o.lastN === 1 ? 'last frame' : 'last frames'}
+            title="How many of the last frames to onion skin (0 = off; pinned frames still show)"
             className="onion-grow"
           />
         </Row>

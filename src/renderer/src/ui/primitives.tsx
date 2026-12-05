@@ -132,6 +132,78 @@ export function Select<T extends string>(props: {
   )
 }
 
+/**
+ * Numeric text box with up/down buttons. Type a value (applied on Enter / blur), use the arrows, the
+ * ArrowUp/ArrowDown keys or the mouse wheel. Values are clamped to [min, max] and rounded to `step`.
+ */
+export function NumberStepper(props: {
+  value: number
+  onChange: (v: number) => void
+  min?: number
+  max?: number
+  step?: number
+  /** Text after the number, e.g. "frames". */
+  suffix?: ReactNode
+  title?: string
+  disabled?: boolean
+  className?: string
+}): ReactNode {
+  const { value, min = -Infinity, max = Infinity, step = 1 } = props
+  const [draft, setDraft] = useState<string | null>(null)
+  const clamp = (n: number): number => Math.min(max, Math.max(min, Math.round(n / step) * step))
+  const set = (n: number): void => {
+    const v = clamp(n)
+    if (v !== value) props.onChange(v)
+  }
+  const commit = (): void => {
+    if (draft === null) return
+    const n = Number(draft.trim())
+    if (draft.trim() !== '' && Number.isFinite(n)) set(n)
+    setDraft(null)
+  }
+  return (
+    <div className={cx('ui-stepper', props.disabled && 'disabled', props.className)} title={props.title}>
+      <input
+        className="ui-stepper-input mono"
+        type="text"
+        inputMode="numeric"
+        disabled={props.disabled}
+        value={draft ?? String(value)}
+        onChange={(e) => setDraft(e.target.value)}
+        onFocus={(e) => e.currentTarget.select()}
+        onBlur={commit}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') {
+            commit()
+            e.currentTarget.blur()
+          } else if (e.key === 'Escape') {
+            setDraft(null)
+            e.currentTarget.blur()
+          } else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+            e.preventDefault()
+            setDraft(null)
+            set(value + (e.key === 'ArrowUp' ? step : -step))
+          }
+        }}
+        onWheel={(e) => {
+          if (document.activeElement !== e.currentTarget) return
+          setDraft(null)
+          set(value + (e.deltaY < 0 ? step : -step))
+        }}
+      />
+      {props.suffix != null && <span className="ui-stepper-suffix">{props.suffix}</span>}
+      <div className="ui-stepper-btns">
+        <button type="button" tabIndex={-1} disabled={props.disabled || value >= max} onClick={() => set(value + step)} aria-label="Increase">
+          <svg viewBox="0 0 10 6" width="9" height="6"><path d="M1 5 5 1 9 5" fill="none" stroke="currentColor" strokeWidth="1.5" /></svg>
+        </button>
+        <button type="button" tabIndex={-1} disabled={props.disabled || value <= min} onClick={() => set(value - step)} aria-label="Decrease">
+          <svg viewBox="0 0 10 6" width="9" height="6"><path d="M1 1 5 5 9 1" fill="none" stroke="currentColor" strokeWidth="1.5" /></svg>
+        </button>
+      </div>
+    </div>
+  )
+}
+
 export function Row(props: { label: ReactNode; children: ReactNode; className?: string }): ReactNode {
   return (
     <div className={cx('ui-row', props.className)}>

@@ -5,21 +5,13 @@ import { updateGuides, updateOnion } from '@/state/actions'
 import { useUiStore, type ViewMode } from '@/state/uiStore'
 import { useCameraStore } from '@/state/cameraStore'
 import { cameraActions } from '@/camera/manager'
-import { Button, Segmented, Select, cx } from '@/ui/primitives'
+import { Button, Segmented, cx } from '@/ui/primitives'
+import { GuidesMenu } from './GuidesMenu'
 import { useViewerStore } from './viewerStore'
 import { splitReadout } from './scene'
 import { splitScopeLabel, useSplitContext } from '@/state/splitContext'
-import { IconEye, IconGrid, IconHistogram, IconPeaking, IconSafe, IconSplit, IconThirds } from './icons'
+import { IconEye, IconHistogram, IconPeaking, IconSplit } from './icons'
 import './viewer.css'
-
-const ASPECTS: { value: string; label: string }[] = [
-  { value: 'off', label: 'Mask: off' },
-  { value: '1.33', label: '4:3' },
-  { value: '1.78', label: '16:9' },
-  { value: '1.85', label: '1.85' },
-  { value: '2', label: '2:1' },
-  { value: '2.39', label: '2.39' }
-]
 
 const VIEW_OPTIONS: { value: ViewMode; label: string; title: string }[] = [
   { value: 'live', label: 'Live', title: 'Live camera with onion skin' },
@@ -70,26 +62,7 @@ export function ViewerToolbar(): ReactNode {
       </div>
 
       <div className="vt-group">
-        <span className="vt-label">Guides</span>
-        <Button size="sm" active={g.thirds} onClick={() => updateGuides({ thirds: !g.thirds })} title="Rule of thirds (G)">
-          <IconThirds /> Thirds
-        </Button>
-        <Button size="sm" active={g.grid} onClick={() => updateGuides({ grid: !g.grid })} title="Grid">
-          <IconGrid /> Grid
-        </Button>
-        <Button
-          size="sm"
-          active={g.safe}
-          onClick={() => updateGuides({ safe: !g.safe, center: !g.safe })}
-          title="Action / title safe areas + center cross"
-        >
-          <IconSafe /> Safe
-        </Button>
-        <Select
-          value={g.aspectMask ? (ASPECTS.find((a) => Math.abs(Number(a.value) - g.aspectMask!) < 0.01)?.value ?? 'off') : 'off'}
-          options={ASPECTS}
-          onChange={(v) => updateGuides({ aspectMask: v === 'off' ? null : Number(v) })}
-        />
+        <GuidesMenu guides={g} />
       </div>
 
       <div className="vt-group">
@@ -151,10 +124,10 @@ export function ViewerToolbar(): ReactNode {
 
       <div className="vt-group">
         <Button size="sm" active={ui.peaking} onClick={() => ui.set({ peaking: !ui.peaking })} title="Focus peaking (P)">
-          <IconPeaking /> Peaking
+          <IconPeaking /> <span className="vt-text">Peaking</span>
         </Button>
         <Button size="sm" active={ui.histogram} onClick={() => ui.set({ histogram: !ui.histogram })} title="Histogram">
-          <IconHistogram /> Histogram
+          <IconHistogram /> <span className="vt-text">Histogram</span>
         </Button>
       </div>
     </div>

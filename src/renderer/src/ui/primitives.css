@@ -278,3 +278,68 @@
 .ui-pill.t-muted::before {
   background: var(--text-3);
 }
+
+/* NumberStepper: text box + up/down buttons */
+.ui-stepper {
+  display: inline-flex;
+  align-items: stretch;
+  height: 26px;
+  border: 1px solid var(--border-strong);
+  background: var(--panel-2);
+  border-radius: var(--radius);
+  overflow: hidden;
+  min-width: 0;
+}
+.ui-stepper:focus-within {
+  border-color: var(--accent);
+}
+.ui-stepper.disabled {
+  opacity: 0.5;
+}
+.ui-stepper-input {
+  width: 0;
+  flex: 1 1 auto;
+  min-width: 28px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  padding: 0 6px;
+  outline: none;
+  font: inherit;
+}
+.ui-stepper-suffix {
+  display: flex;
+  align-items: center;
+  padding-right: 6px;
+  color: var(--text-2);
+  white-space: nowrap;
+}
+.ui-stepper-btns {
+  display: flex;
+  flex-direction: column;
+  border-left: 1px solid var(--border-strong);
+  flex: none;
+}
+.ui-stepper-btns button {
+  flex: 1;
+  width: 20px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: var(--text-2);
+  cursor: pointer;
+}
+.ui-stepper-btns button + button {
+  border-top: 1px solid var(--border-strong);
+}
+.ui-stepper-btns button:hover:not(:disabled) {
+  background: var(--panel-3, rgba(255, 255, 255, 0.06));
+  color: var(--text);
+}
+.ui-stepper-btns button:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
