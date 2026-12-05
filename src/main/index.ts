@@ -4,6 +4,7 @@ import { pathToFileURL } from 'node:url'
 import { FILE_PROTOCOL } from '@shared/ipc'
 import { registerProjectIpc } from './project'
 import { BridgeManager } from './bridge'
+import { registerDevIpc } from './dev'
 
 protocol.registerSchemesAsPrivileged([
   {
@@ -52,13 +53,18 @@ function createWindow(): void {
 
 app.whenReady().then(() => {
   // mrow-file:///D:/path/file.jpg -> local file
-  protocol.handle(FILE_PROTOCOL, (req) => {
+  protocol.handle(FILE_PROTOCOL, async (req) => {
     const url = new URL(req.url)
     let p = decodeURIComponent(url.pathname)
     if (/^\/[A-Za-z]:\//.test(p)) p = p.slice(1)
     // Standard schemes put the drive letter in the host on some paths: mrow-file://d/...
     if (url.host && /^[A-Za-z]$/.test(url.host)) p = `${url.host}:${p}`
-    return net.fetch(pathToFileURL(p).toString())
+    const res = await net.fetch(pathToFileURL(p).toString())
+    // The renderer (http://localhost in dev, file:// in prod) reads these into canvases/WebGL, so allow CORS.
+    const headers = new Headers(res.headers)
+    headers.set('Access-Control-Allow-Origin', '*')
+    headers.set('Cache-Control', 'no-cache')
+    return new Response(res.body, { status: res.status, statusText: res.statusText, headers })
   })
 
   registerProjectIpc()
@@ -72,6 +78,7 @@ app.whenReady().then(() => {
     return r.canceled ? [] : r.filePaths
   })
   ipcMain.on('window:setTitle', (_e, title: string) => mainWindow?.setTitle(title))
+  if (process.env['MROW_DEV_SCRIPT']) registerDevIpc(() => mainWindow)
 
   bridge.registerIpc(() => mainWindow)
   void bridge.start()

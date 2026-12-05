@@ -234,7 +234,8 @@ export function SplitOverlay(props: {
       )
       if (!zr && r.area > 0.01) {
         const top = topAt(r.poly, r.centroid.x)
-        const y = Math.min(r.centroid.y * H, top * H + 12)
+        // Keep clear of the HUD pills along the top edge.
+        const y = Math.min(r.centroid.y * H, top * H + 48)
         const rec = track.id === props.activeTrackId
         labels.push(
           <div key={`l${r.key}`} className="lv-region-label" style={{ left: r.centroid.x * W, top: y }}>
@@ -355,7 +356,7 @@ export function SplitOverlay(props: {
             Delete
           </Button>
           <span className="lbl">Feather</span>
-          <div className="ui-slider" style={{ width: 120 }}>
+          <div className="ui-slider" style={{ width: 170, flex: "none" }}>
             <input
               type="range"
               min={0}
@@ -397,11 +398,13 @@ export function SplitOverlay(props: {
 function SplitEditKeys(props: { shot: Shot; closeMenu: (() => void) | null }): ReactNode {
   useHotkey('Delete', 'Delete selected split line', () => {
     const id = useViewerStore.getState().selectedLineId
-    if (id) deleteSplitLine(props.shot, id)
+    if (!id) return false
+    deleteSplitLine(props.shot, id)
   })
   useHotkey('Backspace', 'Delete selected split line', () => {
     const id = useViewerStore.getState().selectedLineId
-    if (id) deleteSplitLine(props.shot, id)
+    if (!id) return false
+    deleteSplitLine(props.shot, id)
   })
   useHotkey('Escape', 'Leave split-line editing', () => {
     if (props.closeMenu) props.closeMenu()

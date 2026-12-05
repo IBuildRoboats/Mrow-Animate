@@ -9,7 +9,8 @@ import { useEffect, useRef } from 'react'
 export interface HotkeyDef {
   combo: string
   description: string
-  handler: (e: KeyboardEvent) => void
+  /** Return `false` to pass the key on to the previously registered handler for the same combo. */
+  handler: (e: KeyboardEvent) => void | boolean
   /** Fire on key repeat (held key). Default false. */
   repeat?: boolean
 }
@@ -48,7 +49,12 @@ export function registerHotkey(def: HotkeyDef): () => void {
   }
 }
 
-export function useHotkey(combo: string, description: string, handler: (e: KeyboardEvent) => void, repeat = false): void {
+export function useHotkey(
+  combo: string,
+  description: string,
+  handler: (e: KeyboardEvent) => void | boolean,
+  repeat = false
+): void {
   const ref = useRef(handler)
   ref.current = handler
   useEffect(
@@ -74,11 +80,11 @@ window.addEventListener('keydown', (e) => {
   if (isTyping(e.target)) return
   const defs = registry.get(comboOf(e))
   if (!defs?.length) return
-  const def = defs[defs.length - 1] // most recently registered wins
-  if (e.repeat && !def.repeat) {
-    e.preventDefault()
-    return
-  }
   e.preventDefault()
-  def.handler(e)
+  // Most recently registered wins; a handler returning false passes the key down the stack.
+  for (let i = defs.length - 1; i >= 0; i--) {
+    const def = defs[i]
+    if (e.repeat && !def.repeat) return
+    if (def.handler(e) !== false) return
+  }
 })

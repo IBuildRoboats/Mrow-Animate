@@ -57,6 +57,14 @@ export interface MrowApi {
   window: {
     setTitle(title: string): void
   }
+  /** Dev automation (only present when MROW_DEV_SCRIPT is set). */
+  dev?: {
+    script: string
+    createProject(parentDir: string, name: string): Promise<OpenedProject>
+    screenshot(path: string): Promise<void>
+    log(msg: string): void
+    quit(): void
+  }
 }
 
 /** Joins path segments with forward slashes (works on Windows for Node fs too). */

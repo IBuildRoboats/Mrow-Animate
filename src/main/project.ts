@@ -46,6 +46,16 @@ function safeName(name: string): string {
   return name.replace(/[<>:"/\\|?*\x00-\x1f]/g, '_').trim() || 'Untitled'
 }
 
+/** Creates a project folder without a dialog (used by dev automation). */
+export async function createProjectAt(parentDir: string, name: string): Promise<OpenedProject> {
+  let dir = join(parentDir, safeName(name))
+  for (let i = 2; await exists(dir); i++) dir = join(parentDir, `${safeName(name)} ${i}`)
+  await fs.mkdir(dir, { recursive: true })
+  const project = newProject(name)
+  await saveProject(dir, project)
+  return { dir: dir.replace(/\\/g, '/'), project }
+}
+
 export function registerProjectIpc(): void {
   ipcMain.handle('project:create', async (_e, name: string) => {
     const r = await dialog.showOpenDialog({

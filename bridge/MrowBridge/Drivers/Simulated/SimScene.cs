@@ -30,7 +30,7 @@ public static class SimScene
     // Depths in focus units (0 = nearest focus distance, 400 = infinity-ish).
     private const double DepthWall = 340, DepthLamp = 290, DepthTable = 205, DepthChart = 190, DepthCat = 180, DepthMug = 60;
 
-    private static float Sigma(double focus, double depth) => (float)Math.Min(22, Math.Abs(focus - depth) * 0.11);
+    private static float Sigma(double focus, double depth) => (float)Math.Min(22, Math.Abs(focus - depth) * 0.05);
 
     /// <summary>
     /// Caches the static, blurred parts of the scene (everything but the character) for live view.

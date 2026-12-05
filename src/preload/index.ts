@@ -30,7 +30,16 @@ const api: MrowApi = {
   },
   window: {
     setTitle: (title) => ipcRenderer.send('window:setTitle', title)
-  }
+  },
+  dev: process.env['MROW_DEV_SCRIPT']
+    ? {
+        script: process.env['MROW_DEV_SCRIPT'],
+        createProject: (parentDir, name) => ipcRenderer.invoke('dev:createProject', parentDir, name),
+        screenshot: (path) => ipcRenderer.invoke('dev:screenshot', path),
+        log: (msg) => ipcRenderer.send('dev:log', msg),
+        quit: () => ipcRenderer.send('dev:quit')
+      }
+    : undefined
 }
 
 contextBridge.exposeInMainWorld('mrow', api)

@@ -551,9 +551,9 @@ export function Timeline(): ReactNode {
 
   // ------------------------------------------------------------ hotkeys
   const sel = (): Id[] => useUiStore.getState().selection
-  useHotkey('Delete', 'Delete selected frames', () => deleteFrames(sel()))
-  useHotkey('Backspace', 'Delete selected frames', () => deleteFrames(sel()))
-  useHotkey('Ctrl+D', 'Duplicate selected frames', () => duplicateFrames(sel()))
+  useHotkey('Delete', 'Delete selected frames', () => void deleteFrames(sel()))
+  useHotkey('Backspace', 'Delete selected frames', () => void deleteFrames(sel()))
+  useHotkey('Ctrl+D', 'Duplicate selected frames', () => void duplicateFrames(sel()))
   useHotkey('Equal', 'Increase hold', () => changeHold(sel(), 1), true)
   useHotkey('Shift+Equal', 'Increase hold', () => changeHold(sel(), 1), true)
   useHotkey('NumpadAdd', 'Increase hold', () => changeHold(sel(), 1), true)
