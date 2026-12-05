@@ -46,6 +46,7 @@ export function newProject(name: string): Project {
     audioClips: [],
     markers: [],
     storyboard: [],
+    focusPoints: [],
     captureCounter: 0,
     session: {
       ...defaultSession(),

@@ -5,6 +5,7 @@ import { shotStarts } from '@shared/project'
 import { newId, newShot, newTrack } from '@shared/factory'
 import { mutate, mutateSession, getProject } from './projectStore'
 import { activeShot } from './selectors'
+import { useUiStore } from './uiStore'
 
 function draftShot(d: Draft<Project>, shotId: Id): Draft<Shot> | undefined {
   return d.shots.find((s) => s.id === shotId)
@@ -54,12 +55,13 @@ export function updateOnion(patch: Partial<OnionSettings>): void {
   })
 }
 
-export function togglePinnedOnion(trackFrameId: Id): void {
+/** Pin/unpin an asset as an onion skin (works from timeline frames and the library). */
+export function togglePinnedOnion(assetId: Id): void {
   mutateSession((d) => {
     const pins = d.session.onion.pinned
-    const i = pins.indexOf(trackFrameId)
+    const i = pins.indexOf(assetId)
     if (i >= 0) pins.splice(i, 1)
-    else pins.push(trackFrameId)
+    else pins.push(assetId)
     d.session.onion.enabled = true
   })
 }
@@ -111,9 +113,27 @@ export function setDefaultHold(hold: number): void {
 
 /**
  * Adds a newly captured asset to the active track at the insert point.
- * Handles auto-alternate (moves the active track to the next track of the shot afterwards).
+ * If a retake target is set (uiStore.retakeTarget), the asset replaces that placement instead
+ * (the old asset stays in the library). Handles auto-alternate.
  */
 export function placeCapturedAsset(asset: FrameAsset): Id {
+  const retake = useUiStore.getState().retakeTarget
+  if (retake) {
+    let replaced = false
+    mutate('Retake frame', (d) => {
+      d.assets[asset.id] = asset as Draft<FrameAsset>
+      d.captureCounter += 1
+      for (const s of d.shots)
+        for (const t of s.tracks)
+          for (const f of t.frames)
+            if (f.id === retake) {
+              f.assetId = asset.id
+              replaced = true
+            }
+    })
+    useUiStore.getState().set({ retakeTarget: null })
+    if (replaced) return retake
+  }
   const trackFrameId = newId()
   mutate('Capture frame', (d) => {
     d.assets[asset.id] = asset as Draft<FrameAsset>

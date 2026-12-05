@@ -31,6 +31,8 @@ export interface Project {
   audioClips: AudioClip[]
   markers: Marker[]
   storyboard: StoryboardPin[]
+  /** Saved focus points (Focus panel). */
+  focusPoints: FocusPoint[]
   /** Monotonic counter used to name captured files (never reused, even after deletes). */
   captureCounter: number
   /** Persisted session state so reopening a project restores the working context. */
@@ -96,6 +98,19 @@ export interface SplitLine {
   feather: number
 }
 
+export interface FocusPoint {
+  id: Id
+  name: string
+  /** Where to zoom live view to check this point (normalized). */
+  center: { x: number; y: number }
+  zoom: number
+  /**
+   * Lens position in focus-drive steps relative to the session reference (approximate: most camera
+   * SDKs have no absolute focus position, so recall replays the step difference).
+   */
+  steps: number | null
+}
+
 export interface CameraPreset {
   id: Id
   name: string
@@ -144,7 +159,7 @@ export interface OnionSettings {
   enabled: boolean
   /** Auto onion: previous N frames of the active track (0 = off). */
   lastN: number
-  /** Manually pinned track-frame ids, from any shot/track. */
+  /** Manually pinned ASSET ids (from timeline frames or the library, any shot/track). */
   pinned: Id[]
   strength: number
   mode: OnionMode

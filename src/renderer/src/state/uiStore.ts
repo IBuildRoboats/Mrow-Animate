@@ -21,6 +21,14 @@ interface UiState {
   zoom: number
   /** Split-line editing mode in the viewer. */
   editingSplitLines: boolean
+  /** Focus peaking overlay on the live view. */
+  peaking: boolean
+  /** Library double-click preview: show this asset in the viewer (viewMode 'frame'). Null = frame under playhead. */
+  previewAssetId: Id | null
+  /** Next capture replaces this track-frame placement (retake). */
+  retakeTarget: Id | null
+  /** Show live histogram overlay. */
+  histogram: boolean
   /** Toast / status message. */
   toast: { text: string; tone: 'info' | 'error' } | null
   set(patch: Partial<Omit<UiState, 'set'>>): void
@@ -35,6 +43,10 @@ export const useUiStore = create<UiState>((set) => ({
   shortPlayFrames: 6,
   zoom: 1,
   editingSplitLines: false,
+  peaking: false,
+  previewAssetId: null,
+  retakeTarget: null,
+  histogram: false,
   toast: null,
   set: (patch) => set(patch)
 }))

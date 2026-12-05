@@ -70,19 +70,43 @@ export function shotAt(p: Project, projectFrame: number): { shotIndex: number; i
   return { shotIndex: 0, inShot: 0 }
 }
 
+export interface OnionLayer {
+  assetId: Id
+  /** 'auto' = one of the last N frames; 'pinned' = chosen manually. */
+  source: 'auto' | 'pinned'
+  /** 0 = most recent auto frame; pinned layers use their pin order. */
+  order: number
+  /** Color of the track the asset was captured into (for tint mode). */
+  color: string
+}
+
 /**
- * Track frames used as onion skins for the live view:
- * last N frames of the active track before the insert point + all pinned frames.
+ * Onion skin layers for the live view:
+ * last N frames of the active track before the insert point + every pinned asset.
  */
-export function onionFrameIds(p: Project): Id[] {
+export function onionLayers(p: Project): OnionLayer[] {
   const { onion } = p.session
   if (!onion.enabled) return []
   const track = activeTrack(p)
   const end = p.session.insertIndex ?? track.frames.length
-  const auto = onion.lastN > 0 ? track.frames.slice(Math.max(0, end - onion.lastN), end).map((f) => f.id) : []
-  const out = [...auto]
-  for (const id of onion.pinned) if (!out.includes(id)) out.push(id)
+  const out: OnionLayer[] = []
+  if (onion.lastN > 0) {
+    const auto = track.frames.slice(Math.max(0, end - onion.lastN), end).reverse()
+    auto.forEach((f, i) => out.push({ assetId: f.assetId, source: 'auto', order: i, color: track.color }))
+  }
+  onion.pinned.forEach((assetId, i) => {
+    if (out.some((l) => l.assetId === assetId) || !p.assets[assetId]) return
+    out.push({ assetId, source: 'pinned', order: i, color: assetTrackColor(p, assetId) })
+  })
   return out
+}
+
+/** Color of the track an asset was originally captured into (falls back to accent-ish grey). */
+export function assetTrackColor(p: Project, assetId: Id): string {
+  const a = p.assets[assetId]
+  const shot = p.shots.find((s) => s.id === a?.originShotId)
+  const t = a?.originTrackIndex != null ? shot?.tracks[a.originTrackIndex] : undefined
+  return t?.color ?? '#9aa0a6'
 }
 
 export function secondsToFrames(p: Project, sec: number): number {
