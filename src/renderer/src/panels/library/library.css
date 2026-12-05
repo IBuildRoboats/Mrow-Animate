@@ -1,0 +1,330 @@
+.lib {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}
+.lib-head {
+  flex: none;
+  height: 30px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 8px 0 10px;
+}
+.lib-title {
+  flex: 1;
+  font-weight: 600;
+}
+.lib-views {
+  display: flex;
+  gap: 2px;
+}
+.lib-iconbtn {
+  width: 22px;
+  height: 20px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 3px;
+  background: transparent;
+  color: var(--text-3);
+  cursor: pointer;
+}
+.lib-iconbtn:hover {
+  color: var(--text);
+}
+.lib-iconbtn.on {
+  color: var(--accent);
+  background: var(--accent-soft);
+}
+.lib-crumb {
+  flex: none;
+  padding: 0 10px 6px;
+  color: var(--text-3);
+  font-size: var(--fs-sm);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.lib-crumb span {
+  margin: 0 3px;
+}
+.lib-crumb b {
+  color: var(--text-2);
+  font-weight: 600;
+}
+.lib-tabs {
+  flex: none;
+  display: flex;
+  overflow-x: auto;
+  border-bottom: 1px solid var(--border);
+  scrollbar-width: none;
+}
+.lib-tabs::-webkit-scrollbar {
+  display: none;
+}
+.lib-tabs button {
+  flex: 1 0 auto;
+  height: 28px;
+  padding: 0 9px;
+  border: none;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  color: var(--text-2);
+  cursor: pointer;
+  white-space: nowrap;
+}
+.lib-tabs button:hover {
+  color: var(--text);
+}
+.lib-tabs button.active {
+  color: var(--text);
+  background: var(--panel-2);
+  border-bottom-color: var(--accent);
+}
+.lib-tools {
+  flex: none;
+  display: flex;
+  gap: 6px;
+  padding: 8px 8px 6px;
+}
+.lib-filter {
+  flex: 1;
+  min-width: 0;
+  height: 24px;
+  padding: 0 8px;
+  border: 1px solid var(--border-strong);
+  background: var(--panel-2);
+  border-radius: var(--radius);
+  outline: none;
+}
+.lib-filter:focus {
+  border-color: var(--accent);
+}
+.lib-sort {
+  height: 24px;
+  width: 78px;
+}
+.lib-import {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 8px 6px;
+  font-size: var(--fs-sm);
+}
+
+.lib-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 0 8px 8px;
+}
+.lib-empty {
+  padding: 24px 8px;
+  text-align: center;
+  color: var(--text-3);
+  line-height: 1.5;
+}
+.lib-group-head {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  display: flex;
+  justify-content: space-between;
+  padding: 6px 2px 4px;
+  background: var(--panel);
+  color: var(--text-2);
+  font-size: 10px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+.lib-group-head span {
+  color: var(--text-3);
+  font-weight: 400;
+}
+.lib-items {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px 5px;
+  padding-bottom: 6px;
+}
+
+.lib-item {
+  min-width: 0;
+  cursor: pointer;
+  content-visibility: auto;
+  contain-intrinsic-size: auto 80px;
+}
+.lib-thumb {
+  position: relative;
+  aspect-ratio: var(--aspect);
+  border-radius: 3px;
+  overflow: hidden;
+  background: var(--panel-3);
+  border: 1px solid var(--border);
+}
+.lib-thumb img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.lib-item:hover .lib-thumb {
+  border-color: var(--text-3);
+}
+.lib-item.selected .lib-thumb {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+.lib-item.unused .lib-thumb img {
+  opacity: 0.4;
+  filter: grayscale(0.6);
+}
+.lib-item.unused .lib-name {
+  color: var(--text-3);
+}
+.lib-uses {
+  position: absolute;
+  left: 3px;
+  bottom: 3px;
+  padding: 0 3px;
+  border-radius: 2px;
+  background: rgba(0, 0, 0, 0.7);
+  color: var(--warn);
+  font-size: 9.5px;
+  font-weight: 700;
+}
+.lib-unused {
+  position: absolute;
+  left: 3px;
+  top: 3px;
+  padding: 0 4px;
+  border-radius: 2px;
+  background: rgba(0, 0, 0, 0.7);
+  color: var(--text-2);
+  font-size: 9px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.lib-eye {
+  position: absolute;
+  right: 3px;
+  bottom: 3px;
+  width: 18px;
+  height: 15px;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: none;
+  border-radius: 3px;
+  background: rgba(0, 0, 0, 0.65);
+  color: #fff;
+  cursor: pointer;
+}
+.lib-item:hover .lib-eye {
+  display: flex;
+}
+.lib-item.onion-auto .lib-eye {
+  display: flex;
+  color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+.lib-item.onion-pinned .lib-eye {
+  display: flex;
+  background: var(--accent);
+  color: var(--accent-text);
+}
+.lib-label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  padding: 2px 1px 0;
+  font-size: 10.5px;
+  white-space: nowrap;
+}
+.lib-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--text-2);
+}
+.lib-item.selected .lib-name {
+  color: var(--text);
+}
+.lib-preset {
+  color: var(--text-3);
+  font-size: 10px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* list view */
+.lib-scroll.list .lib-items {
+  grid-template-columns: 1fr;
+  gap: 2px;
+}
+.lib-scroll.list .lib-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 2px;
+  border-radius: 3px;
+  contain-intrinsic-size: auto 32px;
+}
+.lib-scroll.list .lib-item.selected {
+  background: var(--accent-soft);
+}
+.lib-scroll.list .lib-thumb {
+  width: 48px;
+  flex: none;
+}
+.lib-scroll.list .lib-uses,
+.lib-scroll.list .lib-unused {
+  font-size: 8px;
+  left: 1px;
+}
+.lib-scroll.list .lib-label {
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  font-size: var(--fs);
+}
+.lib-scroll.list .lib-name {
+  flex: 1;
+}
+.lib-scroll.list .lib-eye {
+  position: static;
+  display: flex;
+  opacity: 0;
+}
+.lib-scroll.list .lib-item:hover .lib-eye,
+.lib-scroll.list .lib-item.onion-auto .lib-eye,
+.lib-scroll.list .lib-item.onion-pinned .lib-eye {
+  opacity: 1;
+}
+.lib-time {
+  font-size: 10px;
+}
+
+.lib-foot {
+  flex: none;
+  height: 26px;
+  display: flex;
+  align-items: center;
+  padding: 0 10px;
+  border-top: 1px solid var(--border);
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+  white-space: nowrap;
+  overflow: hidden;
+}
+.lib-foot-sel {
+  color: var(--accent);
+  margin-left: 3px;
+}

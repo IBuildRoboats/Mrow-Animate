@@ -1,6 +1,109 @@
+/** Row under the viewer: playback transport, loop, timecode, short play, default hold, capture button. */
 import type { ReactNode } from 'react'
+import { Button, cx } from '@/ui/primitives'
+import { CaptureButton } from '@/panels/camera/CaptureButton'
+import { useProjectStore } from '@/state/projectStore'
+import { formatTimecode } from '@/state/selectors'
+import { setDefaultHold } from '@/state/actions'
+import { useUiStore } from '@/state/uiStore'
+import { goEnd, goStart, shortPlay, stepFrame, toggle, usePlaybackHotkeys, usePlaybackStore } from '@/state/playback'
+import {
+  IconLoop,
+  IconPause,
+  IconPlay,
+  IconStepBack,
+  IconStepFwd,
+  IconToEnd,
+  IconToStart
+} from '@/panels/timeline/icons'
+import './transport.css'
 
-/** Placeholder — to be implemented. */
 export function TransportBar(): ReactNode {
-  return <div style={{ padding: 10, color: 'var(--text-3)' }}>TransportBar</div>
+  usePlaybackHotkeys()
+  const mode = usePlaybackStore((s) => s.mode)
+  const loop = usePlaybackStore((s) => s.loop)
+  const setLoop = usePlaybackStore((s) => s.setLoop)
+  const shortPlayFrames = useUiStore((s) => s.shortPlayFrames)
+  const defaultHold = useProjectStore((s) => s.project?.defaultHold ?? 1)
+  const playing = mode === 'play'
+
+  return (
+    <div className="tb">
+      <div className="tb-group">
+        <Button variant="ghost" size="sm" title="Go to start (Home)" onClick={() => goStart()}>
+          <IconToStart />
+        </Button>
+        <Button variant="ghost" size="sm" title="Previous frame (←)" onClick={() => stepFrame(-1)}>
+          <IconStepBack />
+        </Button>
+        <Button variant="ghost" size="sm" className="tb-play" title="Play / pause (Space)" active={playing} onClick={() => toggle()}>
+          {playing ? <IconPause /> : <IconPlay />}
+        </Button>
+        <Button variant="ghost" size="sm" title="Next frame (→)" onClick={() => stepFrame(1)}>
+          <IconStepFwd />
+        </Button>
+        <Button variant="ghost" size="sm" title="Go to end (End)" onClick={() => goEnd()}>
+          <IconToEnd />
+        </Button>
+        <Button
+          size="sm"
+          variant="ghost"
+          className={cx('tb-loop', loop && 'on')}
+          active={loop}
+          title={loop ? 'Loop on: playback loops the current shot; short play repeats' : 'Loop off'}
+          onClick={() => setLoop(!loop)}
+        >
+          <IconLoop />
+        </Button>
+      </div>
+      <Timecode />
+      <div className="tb-group">
+        <Button
+          size="sm"
+          variant="ghost"
+          active={mode === 'short'}
+          title="Short play: last N frames before the live slot, then live (Numpad 0 / 0)"
+          onClick={() => shortPlay()}
+        >
+          Short play
+        </Button>
+        <input
+          className="tb-num mono"
+          type="number"
+          min={1}
+          max={999}
+          value={shortPlayFrames}
+          title="Short play length (frames)"
+          onChange={(e) => {
+            const n = Math.round(Number(e.target.value))
+            if (Number.isFinite(n) && n >= 1) useUiStore.getState().set({ shortPlayFrames: Math.min(999, n) })
+          }}
+        />
+        <span className="dim">fr</span>
+      </div>
+      <div className="tb-group" title="Default hold for new captures (1 = ones, 2 = twos)">
+        <span className="muted">Hold</span>
+        <span className="tb-x">×</span>
+        <input
+          className="tb-num mono"
+          type="number"
+          min={1}
+          max={24}
+          value={defaultHold}
+          onChange={(e) => {
+            const n = Math.round(Number(e.target.value))
+            if (Number.isFinite(n) && n >= 1 && n !== defaultHold) setDefaultHold(Math.min(24, n))
+          }}
+        />
+      </div>
+      <div className="tb-spacer" />
+      <CaptureButton />
+    </div>
+  )
+}
+
+function Timecode(): ReactNode {
+  const ph = useProjectStore((s) => s.project?.session.playhead ?? 0)
+  const fps = useProjectStore((s) => s.project?.fps ?? 24)
+  return <span className="tb-tc mono">{formatTimecode(ph, fps)}</span>
 }

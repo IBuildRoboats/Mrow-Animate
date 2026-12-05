@@ -1,0 +1,65 @@
+/** Absolutely-positioned layers over the lanes: playhead (+ current-frame outlines), marker lines, drop marker. */
+import { memo, type ReactNode } from 'react'
+import type { Marker, Shot } from '@shared/project'
+import { useProjectStore } from '@/state/projectStore'
+import { HEADER_W, shotIndexAt } from './timelineMath'
+import type { MarkerDrag } from './Ruler'
+
+/** Subscribes to the playhead on its own so lanes never re-render while playing/scrubbing. */
+export function PlayheadLayer(p: { shots: Shot[]; starts: number[]; ppf: number; laneTops: number[]; laneH: number }): ReactNode {
+  const ph = useProjectStore((s) => s.project?.session.playhead ?? 0)
+  const si = shotIndexAt(p.starts, ph)
+  const shot = p.shots[si]
+  const inShot = ph - (p.starts[si] ?? 0)
+  const outlines: ReactNode[] = []
+  if (shot) {
+    p.laneTops.forEach((top, li) => {
+      const t = shot.tracks[li]
+      if (!t) return
+      let acc = 0
+      for (const f of t.frames) {
+        if (inShot < acc + f.hold) {
+          outlines.push(
+            <div
+              key={li}
+              className="tl-current"
+              style={{ left: HEADER_W + (p.starts[si] + acc) * p.ppf - 1, width: f.hold * p.ppf + 1, top: top + 12, height: p.laneH - 15 }}
+            />
+          )
+          break
+        }
+        acc += f.hold
+      }
+    })
+  }
+  return (
+    <>
+      {outlines}
+      <div className="tl-playhead" style={{ left: HEADER_W + ph * p.ppf + p.ppf / 2 }} />
+    </>
+  )
+}
+
+export const MarkerLines = memo(function MarkerLines(p: {
+  markers: Marker[]
+  fps: number
+  ppf: number
+  drag: MarkerDrag | null
+}): ReactNode {
+  return (
+    <>
+      {p.markers.map((m) => {
+        const t = p.drag?.id === m.id ? p.drag.time : m.time
+        return <div key={m.id} className="tl-mline" style={{ left: HEADER_W + t * p.fps * p.ppf, background: m.color }} />
+      })}
+    </>
+  )
+})
+
+export function DropMarker(p: { x: number; top: number; height: number; copy: boolean }): ReactNode {
+  return (
+    <div className={p.copy ? 'tl-dropmark copy' : 'tl-dropmark'} style={{ left: HEADER_W + p.x - 1, top: p.top, height: p.height }}>
+      {p.copy && <span>+</span>}
+    </div>
+  )
+}
