@@ -5,6 +5,7 @@
  * Performance: the playhead lives in its own components (PlayheadLayer / PlayheadFlag / Counter), lanes are
  * memoized and horizontally virtualized (only cells in the visible window ± margin are rendered).
  */
+import { beginTrackDrag, endTrackDrag } from '@/panels/viewer/trackDrop'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { Id, Marker, Project, Shot, StoryboardPin } from '@shared/project'
 import { MARKER_COLORS, shotLength, shotStarts } from '@shared/project'
@@ -618,7 +619,14 @@ export function Timeline(): ReactNode {
         <Button size="sm" onClick={() => addShot()} title="Add a new shot at the end">
           + Shot
         </Button>
-        <Button size="sm" onClick={() => addTrack()} title="Add a track to the active shot">
+        <Button
+          size="sm"
+          onClick={() => addTrack()}
+          draggable
+          onDragStart={(e) => beginTrackDrag(e, { newTrack: true }, 'new track')}
+          onDragEnd={endTrackDrag}
+          title="Add a track to the active shot (or drag onto a split region in the viewer)"
+        >
           + Track
         </Button>
         <Button
@@ -682,6 +690,9 @@ export function Timeline(): ReactNode {
                 <div className="tl-row" key={lane.index} style={{ height: VIDEO_LANE_H }}>
                   <div
                     className={cx('tl-rowhead tl-vhead', isActive && 'active', !track && 'absent')}
+                    draggable={renamingTrack !== track?.id}
+                    onDragStart={(e) => beginTrackDrag(e, { laneIndex: lane.index }, track?.name ?? `Track ${lane.index + 1}`)}
+                    onDragEnd={endTrackDrag}
                     onClick={() => track && setActiveTrack(track.id)}
                     onContextMenu={(e) =>
                       track &&
@@ -695,7 +706,11 @@ export function Timeline(): ReactNode {
                         { label: 'Delete track…', danger: true, disabled: activeShot.tracks.length <= 1, onSelect: () => deleteTrack(track.id) }
                       ])
                     }
-                    title={track ? `${activeShot.name} · ${track.name} — click to make active` : `${activeShot?.name} has no track ${lane.index + 1}`}
+                    title={
+                      track
+                        ? `${activeShot.name} · ${track.name} — click to make active, drag onto a split region in the viewer`
+                        : `${activeShot?.name} has no track ${lane.index + 1} — drag onto a split region to create it there`
+                    }
                   >
                     <span className="tl-badge" style={{ background: track?.color ?? 'var(--raised)' }}>
                       V{lane.index + 1}

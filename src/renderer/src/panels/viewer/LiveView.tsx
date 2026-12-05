@@ -3,7 +3,7 @@
  * DOM/SVG overlays aligned to the letterboxed image (guides, split lines, zoom tools, HUD, histogram).
  */
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { shotLength } from '@shared/project'
+import { shotLength, TRACK_COLORS } from '@shared/project'
 import { useProjectStore, getProject } from '@/state/projectStore'
 import { activeShot, onionLayers, shotAt, useProject } from '@/state/selectors'
 import { updateGuides, updateOnion } from '@/state/actions'
@@ -19,6 +19,9 @@ import { GuidesOverlay } from './GuidesOverlay'
 import { SplitOverlay } from './SplitOverlay'
 import { ZoomMiniMap, ZoomPick } from './ZoomOverlay'
 import { HistogramOverlay } from './HistogramOverlay'
+import { TrackDropOverlay } from './TrackDropOverlay'
+import { currentTrackDrag, dropLines, dropTrackOnRegion, isTrackDrag, trackDragLabel, type TrackDragPayload } from './trackDrop'
+import { toast } from '@/state/uiStore'
 import { IconCamera, IconFrame } from './icons'
 import './viewer.css'
 
@@ -96,6 +99,8 @@ function useViewerHotkeys(): void {
 }
 
 export function LiveView(): ReactNode {
+  /** Track being dragged over the viewer from the timeline (normalized full-frame cursor). */
+  const [trackDrop, setTrackDrop] = useState<{ x: number; y: number } | null>(null)
   const containerRef = useRef<HTMLDivElement>(null)
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const engineRef = useRef<ViewerEngine | null>(null)
@@ -171,8 +176,50 @@ export function LiveView(): ReactNode {
   const liveish = mode !== 'frame'
   const overlayZr = liveish ? liveZr : null
 
+  // ---- drag a timeline track onto a split region
+  const dropPoint = (e: React.DragEvent): { x: number; y: number } | null => {
+    const b = containerRef.current?.getBoundingClientRect()
+    if (!b || rect.w < 2) return null
+    const u = (e.clientX - b.left - rect.x) / rect.w
+    const v = (e.clientY - b.top - rect.y) / rect.h
+    if (u < 0 || u > 1 || v < 0 || v > 1) return null
+    const z = overlayZr ?? { x: 0, y: 0, w: 1, h: 1 }
+    return { x: z.x + u * z.w, y: z.y + v * z.h }
+  }
+  const dragInfo = trackDrop ? currentTrackDrag() : null
+  const dragPayload: TrackDragPayload | null = dragInfo?.payload ?? null
+  const dragIndex = dragPayload ? ('newTrack' in dragPayload ? shot.tracks.length : dragPayload.laneIndex) : 0
+  const dragColor = shot.tracks[dragIndex]?.color ?? TRACK_COLORS[dragIndex % TRACK_COLORS.length]
+
   return (
-    <div ref={containerRef} className="lv">
+    <div
+      ref={containerRef}
+      className="lv"
+      onDragOver={(e) => {
+        if (!isTrackDrag(e)) return
+        const p = dropPoint(e)
+        if (!p) {
+          setTrackDrop(null)
+          return
+        }
+        e.preventDefault()
+        e.dataTransfer.dropEffect = 'copy'
+        setTrackDrop((prev) => (prev && Math.abs(prev.x - p.x) < 1e-3 && Math.abs(prev.y - p.y) < 1e-3 ? prev : p))
+      }}
+      onDragLeave={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setTrackDrop(null)
+      }}
+      onDrop={(e) => {
+        if (!isTrackDrag(e)) return
+        e.preventDefault()
+        setTrackDrop(null)
+        const p = dropPoint(e)
+        const raw = e.dataTransfer.getData('application/x-mrow-track')
+        if (!p || !raw) return
+        const name = dropTrackOnRegion(shot.id, JSON.parse(raw) as TrackDragPayload, p)
+        if (name) toast(`${name} placed in that region`)
+      }}
+    >
       <canvas ref={canvasRef} className="lv-canvas" />
       {glError && <EmptyState title="Viewer unavailable" hint={`WebGL2 could not start: ${glError}`} kind="frame" />}
       {!glError && showing === 'empty' && (
@@ -216,6 +263,18 @@ export function LiveView(): ReactNode {
           )}
           {liveish && zoomed && miniRect && showing !== 'empty' && (
             <ZoomMiniMap zoom={Math.max(lvZoom, 2)} rect={miniRect} fullAspect={fullAspect.current} />
+          )}
+          {trackDrop && dragPayload && (
+            <TrackDropOverlay
+              W={rect.w}
+              H={rect.h}
+              zr={overlayZr}
+              lines={dropLines(shot.splitLines)}
+              preview={shot.splitLines.length === 0}
+              point={trackDrop}
+              label={trackDragLabel(project, shot.id, dragPayload)}
+              color={dragColor}
+            />
           )}
           {showHistogram && showing !== 'empty' && <HistogramOverlay />}
           {showing !== 'empty' && (

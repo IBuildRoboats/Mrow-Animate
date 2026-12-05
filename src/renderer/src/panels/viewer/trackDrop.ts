@@ -1,0 +1,89 @@
+/**
+ * Drag a track from the timeline (lane header or "+ Track") onto a split region in the viewer to put
+ * that track in that region. Missing tracks are created on drop; if the shot has no split line yet,
+ * a default one is added so the drop has two halves to choose from.
+ */
+import type { Id, Project, SplitLine } from '@shared/project'
+import { regionKey } from '@shared/project'
+import { newId, newTrack } from '@shared/factory'
+import { mutate } from '@/state/projectStore'
+import { updateGuides } from '@/state/actions'
+import { regionsAfterAddLine } from '@/gl/math'
+
+export const TRACK_DRAG_MIME = 'application/x-mrow-track'
+
+/** `laneIndex` = track index in the shot (created if missing); `newTrack` = append a new track. */
+export type TrackDragPayload = { laneIndex: number } | { newTrack: true }
+
+/**
+ * dataTransfer payloads can't be read during dragover, so the drag source also records what is being
+ * dragged here (for the "Drop Track 2 here" hint).
+ */
+let current: { payload: TrackDragPayload; label: string } | null = null
+
+export function beginTrackDrag(e: React.DragEvent, payload: TrackDragPayload, label: string): void {
+  current = { payload, label }
+  e.dataTransfer.setData(TRACK_DRAG_MIME, JSON.stringify(payload))
+  e.dataTransfer.effectAllowed = 'copy'
+}
+
+export function endTrackDrag(): void {
+  current = null
+}
+
+export function currentTrackDrag(): { payload: TrackDragPayload; label: string } | null {
+  return current
+}
+
+export function isTrackDrag(e: React.DragEvent): boolean {
+  return e.dataTransfer.types.includes(TRACK_DRAG_MIME)
+}
+
+/** Same placement as the first line added from the split-line toolbar. */
+export const DEFAULT_SPLIT_LINE: Pick<SplitLine, 'a' | 'b'> = { a: { x: 0.55, y: 0 }, b: { x: 0.45, y: 1 } }
+
+/** Lines to use for hit-testing a drop: the shot's own, or the default line it would get. */
+export function dropLines(lines: Pick<SplitLine, 'a' | 'b'>[]): Pick<SplitLine, 'a' | 'b'>[] {
+  return lines.length ? lines : [DEFAULT_SPLIT_LINE]
+}
+
+/** Display name of the dragged track for the drop hint. */
+export function trackDragLabel(p: Project, shotId: Id, payload: TrackDragPayload): string {
+  const shot = p.shots.find((s) => s.id === shotId)
+  if (!shot) return 'track'
+  if ('newTrack' in payload) return `new Track ${shot.tracks.length + 1}`
+  return shot.tracks[payload.laneIndex]?.name ?? `new Track ${payload.laneIndex + 1}`
+}
+
+/**
+ * Assigns the dragged track to the region containing `p` (normalized full-frame coords) in one undo step.
+ * Returns the name of the track placed, or null if nothing changed.
+ */
+export function dropTrackOnRegion(shotId: Id, payload: TrackDragPayload, p: { x: number; y: number }): string | null {
+  let placed: string | null = null
+  mutate('Put track in split region', (d) => {
+    const shot = d.shots.find((s) => s.id === shotId)
+    if (!shot) return
+
+    // Resolve (or create) the track.
+    let index = 'newTrack' in payload ? shot.tracks.length : payload.laneIndex
+    while (shot.tracks.length <= index) shot.tracks.push(newTrack(shot.tracks.length))
+    index = Math.min(index, shot.tracks.length - 1)
+    const track = shot.tracks[index]
+
+    // No split line yet: add the default one; the other half gets Track 1 (or Track 2 if Track 1 was dropped).
+    if (shot.splitLines.length === 0) {
+      shot.splitLines.push({ id: newId(), ...DEFAULT_SPLIT_LINE, feather: 0 })
+      shot.regions = regionsAfterAddLine(shot.regions)
+      const key = regionKey(shot.splitLines, p)
+      const other = key === '+' ? '-' : '+'
+      const otherTrack = index === 0 ? shot.tracks[1] : shot.tracks[0]
+      if (otherTrack) shot.regions[other] = otherTrack.id
+    }
+
+    shot.regions[regionKey(shot.splitLines, p)] = track.id
+    placed = track.name
+  })
+  if (placed) updateGuides({ splitLines: true })
+  return placed
+}

@@ -27,6 +27,7 @@ type Step =
   | { ui: Record<string, unknown> }
   | { zoom: number; x?: number; y?: number }
   | { focus: number }
+  | { dragTrack: { lane?: number; newTrack?: boolean; x: number; y: number; drop?: boolean } }
   | { screenshot: string }
   | { quit: true }
 
@@ -84,6 +85,7 @@ export async function runDevScript(): Promise<void> {
         if (f) togglePinnedOnion(f.assetId)
       } else if ('zoom' in s) await cameraActions.setZoom(s.zoom, { x: s.x ?? 0.5, y: s.y ?? 0.5 })
       else if ('focus' in s) await cameraActions.driveFocus(s.focus)
+      else if ('dragTrack' in s) dragTrack(s.dragTrack)
       else if ('ui' in s) useUiStore.getState().set(s.ui)
       else if ('screenshot' in s) {
         await sleep(400)
@@ -93,5 +95,24 @@ export async function runDevScript(): Promise<void> {
   } catch (e) {
     log('ERROR ' + (e instanceof Error ? e.stack : String(e)))
     window.mrow.dev?.quit()
+  }
+}
+
+/** Synthetic HTML5 drag of a timeline track header (or "+ Track") onto the viewer at normalized (x, y). */
+function dragTrack(o: { lane?: number; newTrack?: boolean; x: number; y: number; drop?: boolean }): void {
+  const src = o.newTrack
+    ? Array.from(document.querySelectorAll('button')).find((b) => b.title.startsWith('Add a track'))
+    : document.querySelectorAll('.tl-vhead')[o.lane ?? 0]
+  const stage = document.querySelector('.lv-stage')
+  const lv = document.querySelector('.lv')
+  if (!src || !stage || !lv) throw new Error('dragTrack: elements not found')
+  const dt = new DataTransfer()
+  src.dispatchEvent(new DragEvent('dragstart', { bubbles: true, cancelable: true, dataTransfer: dt }))
+  const r = stage.getBoundingClientRect()
+  const at = { clientX: r.left + o.x * r.width, clientY: r.top + o.y * r.height }
+  lv.dispatchEvent(new DragEvent('dragover', { bubbles: true, cancelable: true, dataTransfer: dt, ...at }))
+  if (o.drop) {
+    lv.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: dt, ...at }))
+    src.dispatchEvent(new DragEvent('dragend', { bubbles: true, dataTransfer: dt }))
   }
 }

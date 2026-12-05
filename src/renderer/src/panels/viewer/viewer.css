@@ -402,3 +402,33 @@
 .vt .ui-btn.s-sm .mono {
   font-size: var(--fs-sm);
 }
+
+/* Track dragged from the timeline onto a split region */
+.lv-trackdrop {
+  position: absolute;
+  inset: 0;
+  pointer-events: none !important;
+}
+.lv-trackdrop svg {
+  position: absolute;
+  inset: 0;
+}
+.lv-trackdrop-label {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 6px 12px;
+  border: 2px solid;
+  border-radius: 6px;
+  background: rgba(10, 12, 14, 0.82);
+  color: #fff;
+  font-size: var(--fs-lg);
+  white-space: nowrap;
+}
+.lv-trackdrop-label span {
+  font-size: var(--fs-sm);
+  color: var(--text-2);
+}

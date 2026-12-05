@@ -53,7 +53,9 @@ export class BridgeManager {
     this.stopping = false
     const token = randomBytes(16).toString('hex')
     this.setStatus({ state: 'starting' })
-    const proc = spawn(exe, ['--port', '0', '--token', token], { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true })
+    // MROW_BRIDGE_ARGS: extra flags for development, e.g. "--no-gphoto2 --no-canon" to keep off real cameras.
+    const extra = (process.env['MROW_BRIDGE_ARGS'] ?? '').split(' ').filter(Boolean)
+    const proc = spawn(exe, ['--port', '0', '--token', token, ...extra], { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true })
     this.proc = proc
 
     let buf = ''
