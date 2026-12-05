@@ -1,0 +1,90 @@
+import { app, BrowserWindow, ipcMain, net, protocol, shell, dialog } from 'electron'
+import { join } from 'node:path'
+import { pathToFileURL } from 'node:url'
+import { FILE_PROTOCOL } from '@shared/ipc'
+import { registerProjectIpc } from './project'
+import { BridgeManager } from './bridge'
+
+protocol.registerSchemesAsPrivileged([
+  {
+    scheme: FILE_PROTOCOL,
+    privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true, stream: true }
+  }
+])
+
+let mainWindow: BrowserWindow | null = null
+const bridge = new BridgeManager()
+
+function createWindow(): void {
+  mainWindow = new BrowserWindow({
+    width: 1600,
+    height: 1000,
+    minWidth: 1100,
+    minHeight: 700,
+    show: false,
+    backgroundColor: '#121314',
+    title: 'Mrow Animate',
+    autoHideMenuBar: true,
+    webPreferences: {
+      preload: join(__dirname, '../preload/index.js'),
+      sandbox: false,
+      contextIsolation: true
+    }
+  })
+
+  mainWindow.on('ready-to-show', () => mainWindow?.show())
+  mainWindow.webContents.setWindowOpenHandler(({ url }) => {
+    void shell.openExternal(url)
+    return { action: 'deny' }
+  })
+
+  // Webcam / capture-card access for the webcam driver.
+  mainWindow.webContents.session.setPermissionRequestHandler((_wc, permission, cb) => {
+    cb(permission === 'media')
+  })
+
+  if (process.env['ELECTRON_RENDERER_URL']) {
+    void mainWindow.loadURL(process.env['ELECTRON_RENDERER_URL'])
+  } else {
+    void mainWindow.loadFile(join(__dirname, '../renderer/index.html'))
+  }
+}
+
+app.whenReady().then(() => {
+  // mrow-file:///D:/path/file.jpg -> local file
+  protocol.handle(FILE_PROTOCOL, (req) => {
+    const url = new URL(req.url)
+    let p = decodeURIComponent(url.pathname)
+    if (/^\/[A-Za-z]:\//.test(p)) p = p.slice(1)
+    // Standard schemes put the drive letter in the host on some paths: mrow-file://d/...
+    if (url.host && /^[A-Za-z]$/.test(url.host)) p = `${url.host}:${p}`
+    return net.fetch(pathToFileURL(p).toString())
+  })
+
+  registerProjectIpc()
+
+  ipcMain.handle('dialog:pickFiles', async (_e, opts: { title: string; filters: Electron.FileFilter[]; multi: boolean }) => {
+    const r = await dialog.showOpenDialog({
+      title: opts.title,
+      filters: opts.filters,
+      properties: opts.multi ? ['openFile', 'multiSelections'] : ['openFile']
+    })
+    return r.canceled ? [] : r.filePaths
+  })
+  ipcMain.on('window:setTitle', (_e, title: string) => mainWindow?.setTitle(title))
+
+  bridge.registerIpc(() => mainWindow)
+  void bridge.start()
+
+  createWindow()
+  app.on('activate', () => {
+    if (BrowserWindow.getAllWindows().length === 0) createWindow()
+  })
+})
+
+app.on('window-all-closed', () => {
+  bridge.stop()
+  if (process.platform !== 'darwin') app.quit()
+})
+
+app.on('before-quit', () => bridge.stop())

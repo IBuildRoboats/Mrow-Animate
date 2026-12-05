@@ -1,0 +1,69 @@
+import type { Project } from './project'
+
+/** Custom protocol that serves local files to the renderer: `mrow-file:///D:/path/to/file.jpg`. */
+export const FILE_PROTOCOL = 'mrow-file'
+
+export function fileUrl(absPath: string): string {
+  const p = absPath.replace(/\\/g, '/')
+  return `${FILE_PROTOCOL}:///${encodeURI(p.startsWith('/') ? p.slice(1) : p).replace(/#/g, '%23').replace(/\?/g, '%3F')}`
+}
+
+export interface OpenedProject {
+  /** Absolute project folder. */
+  dir: string
+  project: Project
+}
+
+export interface BridgeConnection {
+  port: number
+  token: string
+}
+
+export interface BridgeStatus {
+  state: 'starting' | 'ready' | 'stopped' | 'error' | 'missing'
+  message?: string
+  connection?: BridgeConnection
+}
+
+/** API exposed on `window.mrow` by the preload script. */
+export interface MrowApi {
+  project: {
+    /** Shows a folder picker, creates a new project folder inside it. Null if cancelled. */
+    create(name: string): Promise<OpenedProject | null>
+    /** Shows a folder picker for an existing project. Null if cancelled. */
+    openDialog(): Promise<OpenedProject | null>
+    open(dir: string): Promise<OpenedProject>
+    save(dir: string, project: Project): Promise<void>
+    recent(): Promise<string[]>
+  }
+  fs: {
+    /** Writes bytes to an absolute path (creating parent dirs). */
+    writeFile(absPath: string, data: ArrayBuffer): Promise<void>
+    ensureDir(absPath: string): Promise<void>
+    /** Copies a file into the project folder under `subdir`; returns the new relative path. */
+    importFile(projectDir: string, srcAbs: string, subdir: string): Promise<string>
+    exists(absPath: string): Promise<boolean>
+    /** Opens the folder in Explorer/Finder. */
+    reveal(absPath: string): Promise<void>
+  }
+  dialog: {
+    pickFiles(opts: { title: string; filters: { name: string; extensions: string[] }[]; multi: boolean }): Promise<string[]>
+  }
+  bridge: {
+    status(): Promise<BridgeStatus>
+    restart(): Promise<BridgeStatus>
+    onStatus(cb: (s: BridgeStatus) => void): () => void
+  }
+  window: {
+    setTitle(title: string): void
+  }
+}
+
+/** Joins path segments with forward slashes (works on Windows for Node fs too). */
+export function joinPath(...parts: string[]): string {
+  return parts
+    .filter(Boolean)
+    .map((p, i) => (i === 0 ? p.replace(/[\\/]+$/, '') : p.replace(/^[\\/]+|[\\/]+$/g, '')))
+    .join('/')
+    .replace(/\\/g, '/')
+}

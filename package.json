@@ -1,0 +1,34 @@
+{
+  "name": "mrow-animate",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Stop-motion capture and editing app with camera tethering, onion skinning and multi-track split shots",
+  "main": "./out/main/index.js",
+  "scripts": {
+    "dev": "electron-vite dev",
+    "build": "electron-vite build",
+    "preview": "electron-vite preview",
+    "typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json",
+    "bridge:build": "dotnet build bridge/MrowBridge/MrowBridge.csproj -c Debug",
+    "test": "vitest run",
+    "postinstall": "node node_modules/electron/install.js"
+  },
+  "dependencies": {
+    "immer": "^11.2.14",
+    "nanoid": "^6.0.2",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "zustand": "^5.1.0"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "electron": "^45.6.1",
+    "electron-vite": "^6.0.0",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.1",
+    "vitest": "^5.1.2"
+  }
+}

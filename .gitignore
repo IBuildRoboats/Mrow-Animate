@@ -1,0 +1,9 @@
+node_modules/
+out/
+dist/
+*.log
+bridge/**/bin/
+bridge/**/obj/
+bridge/vendor/EDSDK*/
+.vs/
+.env

@@ -1,0 +1,77 @@
+import { nanoid } from 'nanoid'
+import {
+  PROJECT_VERSION,
+  PRESET_COLORS,
+  TRACK_COLORS,
+  defaultSession,
+  type Project,
+  type Shot,
+  type Track
+} from './project'
+
+export const newId = (): string => nanoid(10)
+
+export function newTrack(index: number): Track {
+  return {
+    id: newId(),
+    name: `Track ${index + 1}`,
+    color: TRACK_COLORS[index % TRACK_COLORS.length],
+    visible: true,
+    locked: false,
+    frames: []
+  }
+}
+
+export function newShot(index: number): Shot {
+  return { id: newId(), name: `Shot ${index + 1}`, tracks: [newTrack(0)], splitLines: [], regions: {} }
+}
+
+export function newProject(name: string): Project {
+  const shot = newShot(0)
+  const presetId = newId()
+  return {
+    version: PROJECT_VERSION,
+    name,
+    fps: 24,
+    defaultHold: 1,
+    captureFormat: null,
+    aspect: { w: 16, h: 9 },
+    shots: [shot],
+    assets: {},
+    presets: [{ id: presetId, name: 'Default', color: PRESET_COLORS[0], settings: {} }],
+    audioLanes: [
+      { id: newId(), name: 'Dialogue', gain: 1, muted: false },
+      { id: newId(), name: 'Music', gain: 1, muted: false }
+    ],
+    audioClips: [],
+    markers: [],
+    storyboard: [],
+    captureCounter: 0,
+    session: {
+      ...defaultSession(),
+      activeShotId: shot.id,
+      activeTrackId: shot.tracks[0].id,
+      activePresetId: presetId
+    }
+  }
+}
+
+/** Upgrades older / partial project files to the current shape. */
+export function migrateProject(raw: unknown): Project {
+  const p = raw as Partial<Project>
+  const base = newProject(p.name ?? 'Untitled')
+  const merged: Project = {
+    ...base,
+    ...p,
+    version: PROJECT_VERSION,
+    session: { ...defaultSession(), ...(p.session ?? {}) }
+  } as Project
+  merged.session.onion = { ...defaultSession().onion, ...(p.session?.onion ?? {}) }
+  merged.session.guides = { ...defaultSession().guides, ...(p.session?.guides ?? {}) }
+  if (!merged.shots?.length) merged.shots = base.shots
+  if (!merged.session.activeShotId || !merged.shots.some((s) => s.id === merged.session.activeShotId)) {
+    merged.session.activeShotId = merged.shots[0].id
+    merged.session.activeTrackId = merged.shots[0].tracks[0]?.id ?? null
+  }
+  return merged
+}

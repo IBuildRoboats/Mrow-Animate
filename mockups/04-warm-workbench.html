@@ -1,0 +1,636 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Mrow Animate — Warm Workbench</title>
+<style>
+:root{
+  --paper:#f6f1e7; --paper2:#efe6d6; --paper3:#e9dec9; --card:#fffdf8;
+  --kraft:#c9a87a; --kraft2:#b8925f; --kraftl:#ecdcc0;
+  --ink:#3b2f27; --ink2:#6c5d50; --ink3:#9c8c7a; --line:#e6dac6;
+  --clay:#d9653b; --clay2:#c4542c; --clays:#f8dccd;
+  --teal:#5fa89f; --teal2:#3f8a81; --teals:#d6ece8;
+  --mus:#d9a93a; --mus2:#b98a20; --muss:#f6e7bd;
+  --warm:#e5a15a; --night:#5b74b5;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{width:1600px;height:1000px;overflow:hidden}
+body{position:relative;background:var(--paper);
+  background-image:radial-gradient(rgba(120,85,40,.045) 1px,transparent 1.2px);background-size:7px 7px;
+  font-family:"Segoe UI Variable Text","Segoe UI",system-ui,sans-serif;font-size:13px;color:var(--ink);-webkit-font-smoothing:antialiased}
+.abs{position:absolute}
+.grow{flex:1}
+.muted{color:var(--ink3)}
+.sm{font-size:11.5px}
+b{font-weight:600}
+svg{display:block}
+.card{position:absolute;background:var(--card);border:1px solid #eadfcb;border-radius:14px;
+  box-shadow:0 1px 0 rgba(255,255,255,.9) inset,0 8px 22px -12px rgba(110,75,35,.35),0 1px 3px rgba(110,75,35,.08)}
+.hand{font-family:"Segoe Print","Ink Free","Comic Sans MS",cursive}
+
+/* callout badges */
+.cb{position:absolute;z-index:50;width:19px;height:19px;border-radius:50%;background:rgba(217,101,59,.88);color:#fff;
+  font:700 10.5px/17px "Segoe UI",sans-serif;text-align:center;border:1.5px solid #fffaf2;box-shadow:0 2px 5px rgba(120,50,20,.35)}
+
+/* title bar */
+#titlebar{left:0;top:0;width:1600px;height:32px;background:#eee4d2;border-bottom:1px solid #e0d2ba;display:flex;align-items:center;font-size:12px;color:var(--ink2)}
+#titlebar .appic{width:18px;height:18px;margin:0 8px 0 12px}
+#titlebar .menu span{margin:0 9px}
+#titlebar .wc{display:flex;margin-left:auto;height:32px}
+#titlebar .wc span{width:46px;display:flex;align-items:center;justify-content:center}
+
+/* sidebar */
+#sidebar{left:0;top:32px;width:84px;height:968px;background:#efe4d0;border-right:1px solid #e2d3b9;padding-top:12px;display:flex;flex-direction:column;align-items:center;gap:6px}
+.mode{width:68px;height:62px;border-radius:12px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;color:var(--ink2);font-size:11.5px;position:relative}
+.mode svg{width:22px;height:22px;stroke:currentColor;fill:none;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.mode.on{background:var(--card);color:var(--clay);box-shadow:0 4px 12px -6px rgba(120,70,30,.4);font-weight:600}
+.mode.on::before{content:"";position:absolute;left:-8px;top:16px;width:4px;height:30px;border-radius:3px;background:var(--clay)}
+#sidebar .sep{width:40px;height:1px;background:#dccbb0;margin:4px 0}
+
+/* header */
+#hdr{left:84px;top:32px;width:1516px;height:50px;display:flex;align-items:center;padding:0 14px 0 30px;gap:10px}
+.proj{font-size:16px;font-weight:700;display:flex;align-items:center;gap:6px}
+.crumb{color:var(--ink3);font-size:14px}
+.crumb b{color:var(--ink);font-weight:600}
+.chip{display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 11px;border-radius:14px;background:var(--card);border:1px solid var(--line);font-size:12px;color:var(--ink2);box-shadow:0 1px 2px rgba(110,75,35,.06)}
+.chip.status{background:#eef6ec;border-color:#cfe3c9;color:#3e6a3a;font-weight:600}
+.pulse{width:8px;height:8px;border-radius:50%;background:#4caf50;box-shadow:0 0 0 3px rgba(76,175,80,.22)}
+.iconbtn{width:30px;height:30px;border-radius:9px;display:flex;align-items:center;justify-content:center;color:var(--ink2)}
+.iconbtn svg{width:17px;height:17px;stroke:currentColor;fill:none;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+
+/* storyboard strip */
+#strip{left:98px;top:84px;width:1488px;height:108px}
+#strip .lbl{position:absolute;left:0;top:6px;width:118px;height:94px;border-radius:12px;background:var(--kraftl);border:1px solid #e0caa4;padding:10px 11px;
+  background-image:repeating-linear-gradient(135deg,rgba(255,255,255,.12) 0 2px,transparent 2px 6px)}
+#strip .lbl .t{font-size:10.5px;letter-spacing:.09em;font-weight:700;color:#8a6a3e}
+#strip .lbl .s{font-size:12.5px;font-weight:600;margin-top:3px}
+#strip .lbl .add{margin-top:10px;display:inline-flex;align-items:center;gap:4px;font-size:11.5px;color:var(--clay);font-weight:600;background:#fff8ee;border-radius:8px;padding:3px 8px;border:1px dashed #e2b79f}
+.sb{position:absolute;top:8px;width:128px;height:92px;border-radius:6px;background:#fffefb;box-shadow:0 5px 12px -6px rgba(90,60,25,.45),0 1px 2px rgba(90,60,25,.15)}
+.sb.idx{background:#fffefb;background-image:linear-gradient(#f1b9a8,#f1b9a8),repeating-linear-gradient(transparent 0 11px,#dfe9f3 11px 12px);background-size:100% 1px,100% 100%;background-position:0 14px,0 3px;background-repeat:no-repeat,repeat}
+.sb.sticky{background:#fbeeb0;background-image:linear-gradient(180deg,rgba(255,255,255,.25),transparent 30%)}
+.sb.kraft{background:#efdcbc}
+.sb .tape{position:absolute;top:-7px;left:44px;width:40px;height:14px;background:rgba(236,222,190,.82);border-left:1px dashed rgba(180,150,100,.4);border-right:1px dashed rgba(180,150,100,.4);transform:rotate(-3deg)}
+.sb svg{position:absolute;left:4px;top:6px;width:120px;height:64px}
+.sb .cap{position:absolute;left:8px;right:8px;bottom:4px;display:flex;align-items:baseline;justify-content:space-between}
+.sb .cap .f{font-size:14px;font-weight:700;color:#3d342d}
+.sb .cap .n{font-size:11px;color:var(--ink2)}
+.sb.target{outline:2.5px solid var(--clay);outline-offset:3px}
+.sb .tgt{position:absolute;top:-12px;right:-10px;background:var(--clay);color:#fff;font-size:10.5px;font-weight:700;padding:2px 8px;border-radius:9px;box-shadow:0 3px 8px -3px rgba(170,70,30,.6);white-space:nowrap}
+.sb.done::after{content:"";position:absolute;inset:0;border-radius:6px;background:rgba(246,241,231,.35)}
+.sb .chk{position:absolute;top:5px;right:6px;width:15px;height:15px;border-radius:50%;background:var(--teal);color:#fff;font-size:10px;line-height:15px;text-align:center;font-weight:700;z-index:2}
+#strip .prog{position:absolute;right:0;top:6px;width:250px;height:94px;padding:11px 14px}
+.bar{height:8px;border-radius:5px;background:#eadfcc;overflow:hidden}
+.bar i{display:block;height:100%;background:linear-gradient(90deg,var(--clay),#e98b5e);border-radius:5px}
+.sw{display:inline-block;width:30px;height:17px;border-radius:9px;background:#d9ccb6;position:relative;flex:none}
+.sw::after{content:"";position:absolute;top:2px;left:2px;width:13px;height:13px;border-radius:50%;background:#fff;box-shadow:0 1px 2px rgba(0,0,0,.2)}
+.sw.on{background:var(--clay)}
+.sw.on::after{left:15px}
+
+/* library */
+#library{left:98px;top:200px;width:330px;height:522px;padding:12px}
+.ch{display:flex;align-items:center;gap:7px;height:22px}
+.ch b{font-size:14.5px}
+.ch .ico{width:18px;height:18px;color:var(--clay)}
+.ch .ico svg{width:18px;height:18px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.tabs{display:flex;background:#f3ebdc;border-radius:10px;padding:3px;margin-top:10px}
+.tabs span{flex:1;text-align:center;height:26px;line-height:26px;border-radius:8px;font-size:12px;color:var(--ink2)}
+.tabs span.on{background:#fff;color:var(--ink);font-weight:600;box-shadow:0 1px 3px rgba(110,75,35,.18)}
+.folders{display:flex;gap:6px;margin-top:10px}
+.folder{display:flex;align-items:center;gap:5px;height:26px;padding:0 9px;border-radius:8px;font-size:11.5px;color:var(--ink2);background:#f8f2e7;border:1px solid var(--line)}
+.folder svg{width:14px;height:14px}
+.folder.on{background:var(--muss);border-color:#ecd28e;color:#6b5113;font-weight:600}
+.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:9px 8px;margin-top:11px}
+.tile{position:relative}
+.tile .th{width:100%;height:55px;border-radius:7px;overflow:hidden;box-shadow:0 2px 5px -2px rgba(80,50,20,.4);position:relative}
+.tile .th svg{width:100%;height:100%}
+.tile .lb{display:flex;align-items:center;gap:4px;font-size:11px;color:var(--ink2);margin-top:4px;height:14px}
+.tile .lb i{width:7px;height:7px;border-radius:50%;display:inline-block}
+.tile.sel .th{outline:2.5px solid var(--clay);outline-offset:1.5px}
+.tile.sel .lb{color:var(--clay);font-weight:700}
+.tile .hold{position:absolute;right:4px;bottom:22px;background:rgba(40,28,20,.72);color:#fff;font-size:9.5px;font-weight:700;padding:0 5px;border-radius:6px;line-height:14px}
+.tile .eye{position:absolute;right:4px;top:4px;width:16px;height:16px;border-radius:50%;background:var(--clay);display:flex;align-items:center;justify-content:center}
+.libfoot{position:absolute;left:12px;right:12px;bottom:10px;display:flex;align-items:center;font-size:11.5px;color:var(--ink3);border-top:1px solid var(--line);padding-top:9px}
+
+/* seg control */
+#seg{left:849px;top:197px;transform:translateX(-50%);z-index:20;display:flex;gap:2px;padding:4px;background:rgba(255,253,248,.97);border-radius:20px;border:1px solid #eadfcb;
+  box-shadow:0 10px 24px -10px rgba(90,55,20,.5),0 2px 4px rgba(90,55,20,.1)}
+#seg span{height:28px;padding:0 13px;border-radius:15px;display:flex;align-items:center;gap:6px;font-size:12.5px;color:var(--ink2)}
+#seg span svg{width:14px;height:14px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+#seg span.act{background:var(--clay);color:#fff;font-weight:600}
+#seg span.tog{background:var(--clays);color:var(--clay2);font-weight:600}
+
+/* live view */
+#live{left:442px;top:212px;width:814px;height:458px;border-radius:16px;background:#fffdf8;padding:6px;
+  box-shadow:0 22px 40px -18px rgba(80,45,15,.55),0 3px 8px rgba(80,45,15,.12)}
+#live .in{position:relative;width:802px;height:446px;border-radius:11px;overflow:hidden;background:#2a2018}
+#live .in>svg{width:100%;height:100%}
+.hud{position:absolute;display:flex;align-items:center;gap:6px;font-size:11.5px;color:#fff;background:rgba(36,26,18,.55);backdrop-filter:blur(4px);border-radius:10px;padding:4px 9px;height:24px}
+.hud .rec{width:8px;height:8px;border-radius:50%;background:#ff5a4a;box-shadow:0 0 0 3px rgba(255,90,74,.28)}
+.tchip{position:absolute;height:26px;border-radius:13px;padding:0 10px 0 4px;display:flex;align-items:center;gap:7px;font-size:12px;font-weight:600;color:#fff}
+.tchip b{width:28px;height:19px;border-radius:10px;background:#fff;font-size:11.5px;text-align:center;line-height:19px;font-weight:800}
+
+/* capture bar */
+#capbar{left:442px;top:680px;width:814px;height:44px;display:flex;align-items:center}
+.ghostbtn{height:34px;min-width:34px;padding:0 10px;border-radius:17px;display:inline-flex;align-items:center;justify-content:center;gap:6px;background:var(--card);border:1px solid var(--line);color:var(--ink2);font-size:12px;box-shadow:0 1px 2px rgba(110,75,35,.08)}
+.ghostbtn svg{width:14px;height:14px;fill:currentColor}
+.capture{position:absolute;left:50%;transform:translateX(-50%);top:0;height:44px;padding:0 26px 0 8px;border-radius:22px;display:flex;align-items:center;gap:10px;color:#fff;font-size:15.5px;font-weight:700;
+  background:linear-gradient(180deg,#e57a50,#d2582f);box-shadow:0 10px 20px -8px rgba(190,75,30,.75),inset 0 1px 0 rgba(255,255,255,.35)}
+.capture .sh{width:30px;height:30px;border-radius:50%;background:rgba(255,255,255,.22);display:flex;align-items:center;justify-content:center}
+.capture .sh i{width:14px;height:14px;border-radius:50%;background:#fff;box-shadow:0 0 0 3px rgba(255,255,255,.35)}
+.kbd{font-size:10.5px;font-weight:600;padding:1px 6px;border-radius:5px;background:rgba(255,255,255,.22);border:1px solid rgba(255,255,255,.35)}
+.stepper{display:inline-flex;align-items:center;height:32px;border-radius:16px;background:var(--card);border:1px solid var(--line);overflow:hidden}
+.stepper span{width:28px;text-align:center;color:var(--ink2);font-size:15px}
+.stepper b{padding:0 8px;font-size:12.5px;min-width:30px;text-align:center}
+
+/* right column */
+#rcol{left:1272px;top:200px;width:314px;height:522px}
+#rcol .card{left:0;width:314px;padding:12px 13px}
+.preset{margin-top:8px;height:32px;border-radius:10px;border:1px solid #e6d6bb;background:#fbf6ec;display:flex;align-items:center;gap:8px;padding:0 10px;font-size:13px;font-weight:600}
+.preset .pv{width:12px;height:12px;border-radius:4px;background:var(--warm);box-shadow:0 0 0 2px #fff,0 0 0 3px #f0c896}
+.dials{display:flex;gap:8px;margin-top:8px}
+.dial{flex:1;height:56px;border-radius:12px;background:#f7efe1;border:1px solid #ecdfc7;text-align:center;position:relative;padding-top:6px}
+.dial small{display:block;font-size:10.5px;color:var(--ink3);text-transform:uppercase;letter-spacing:.06em}
+.dial b{display:block;font-size:20px;font-weight:700;line-height:26px}
+.dial b span{font-size:13px;font-weight:600;color:var(--ink2)}
+.dial i{position:absolute;top:24px;font-style:normal;color:#c2ab89;font-size:15px}
+.dial i.l{left:7px}.dial i.r{right:7px}
+.row2{display:flex;gap:8px;margin-top:8px}
+.wb{flex:1;height:48px;border-radius:12px;background:#f7efe1;border:1px solid #ecdfc7;padding:5px 11px;position:relative}
+.wb small,.q small{font-size:10.5px;color:var(--ink3);text-transform:uppercase;letter-spacing:.06em}
+.wb b{position:absolute;right:11px;top:5px;font-size:14px;font-weight:700}
+.kbar{position:relative;height:7px;border-radius:4px;margin-top:9px;background:linear-gradient(90deg,#8fb2e0,#f1e9da 50%,#f0b26a)}
+.kbar span{position:absolute;top:-3px;width:5px;height:13px;margin-left:-2px;border-radius:3px;background:#fff;border:1.5px solid var(--ink2)}
+.q{width:84px;height:48px;border-radius:12px;background:var(--clays);border:1px solid #f0c2ab;padding:5px 10px}
+.q b{display:block;font-size:16px;font-weight:800;color:var(--clay2);line-height:22px}
+.orow{display:flex;align-items:center;gap:8px;margin-top:8px;height:30px;font-size:12.5px;color:var(--ink2)}
+.slider{flex:1;height:6px;border-radius:4px;background:#eadfcc;position:relative}
+.slider i{position:absolute;left:0;top:0;bottom:0;border-radius:4px;background:var(--clay)}
+.slider b{position:absolute;top:-6px;width:18px;height:18px;margin-left:-9px;border-radius:50%;background:#fff;border:2px solid var(--clay);box-shadow:0 2px 4px rgba(150,60,20,.3)}
+.mchips{display:flex;gap:5px;margin-top:8px}
+.mchips span{flex:1;height:28px;border-radius:14px;text-align:center;line-height:26px;font-size:12px;color:var(--ink2);background:#f7efe1;border:1px solid #ecdfc7}
+.mchips span.on{background:var(--ink);border-color:var(--ink);color:#fff;font-weight:600}
+.fp{display:inline-flex;align-items:center;gap:5px;height:26px;padding:0 10px;border-radius:13px;font-size:12px;background:#f7efe1;border:1px solid #ecdfc7;color:var(--ink2)}
+.fp.on{background:var(--teals);border-color:#b4dad3;color:var(--teal2);font-weight:600}
+.nudge{display:flex;border-radius:9px;overflow:hidden;border:1px solid #e6d6bb;background:#fbf6ec}
+.nudge span{width:30px;height:26px;line-height:25px;text-align:center;font-size:11px;font-weight:700;color:var(--ink2);border-right:1px solid #ecdfc7;letter-spacing:-1px}
+.nudge span:last-child{border-right:0}
+.nudge span.mid{width:6px;background:#f0e5d2}
+
+/* timeline */
+#timeline{left:98px;top:732px;width:1488px;height:260px;padding:8px 10px}
+.tlh{display:flex;align-items:center;gap:10px;height:30px}
+.minimap{display:flex;gap:3px;align-items:center;height:26px;padding:3px;background:#f3ebdc;border-radius:9px}
+.minimap span{height:20px;border-radius:6px;font-size:11px;line-height:20px;padding:0 8px;color:var(--ink2);background:#fff;white-space:nowrap;overflow:hidden}
+.minimap span.on{background:var(--clay);color:#fff;font-weight:600;position:relative}
+#tlgrid{position:absolute;left:10px;top:44px;width:1468px;height:206px}
+.lcol{position:absolute;left:0;top:0;width:108px;height:206px}
+.lrow{position:absolute;left:0;width:100px;display:flex;align-items:center;gap:6px;font-size:12px;font-weight:600;color:var(--ink)}
+.lrow .dotc{width:10px;height:10px;border-radius:3px;flex:none}
+.lrow small{display:block;font-size:10.5px;font-weight:400;color:var(--ink3)}
+#lanes{position:absolute;left:108px;top:0;width:1360px;height:206px;overflow:hidden}
+.film{position:absolute;left:0;width:1360px;height:44px;border-radius:7px}
+.film::before,.film::after{content:"";position:absolute;left:0;right:0;height:5px;background:repeating-linear-gradient(90deg,transparent 0 3px,rgba(250,245,235,.95) 3px 8px,transparent 8px 10px)}
+.film::before{top:3px}.film::after{bottom:3px}
+.fr{position:absolute;height:26px;border-radius:3px;overflow:hidden;background:#333}
+.fr svg{width:100%;height:100%}
+.fr.future{background:transparent;border:1.5px dashed rgba(255,255,255,.75)}
+.pbar{position:absolute;height:12px;border-radius:4px;font-size:9px;line-height:12px;padding:0 5px;font-weight:600;white-space:nowrap;overflow:hidden}
+.feye{position:absolute;width:15px;height:15px;border-radius:50%;background:var(--clay);border:1.5px solid #fff;display:flex;align-items:center;justify-content:center;z-index:3}
+.fhold{position:absolute;font-size:9px;font-weight:800;color:#fff;background:rgba(40,28,20,.78);border-radius:5px;padding:0 4px;line-height:12px;z-index:3}
+</style>
+</head>
+<body>
+
+<!-- shared scene defs -->
+<svg width="0" height="0" style="position:absolute">
+ <defs>
+  <linearGradient id="gWall" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#e9d2aa"/><stop offset="1" stop-color="#d4b285"/></linearGradient>
+  <linearGradient id="gFloor" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#bd8656"/><stop offset="1" stop-color="#8b5532"/></linearGradient>
+  <radialGradient id="gGlow" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#fff0c8" stop-opacity=".75"/><stop offset=".45" stop-color="#ffd99a" stop-opacity=".25"/><stop offset="1" stop-color="#ffd99a" stop-opacity="0"/></radialGradient>
+  <radialGradient id="gClay" cx=".38" cy=".3" r=".75"><stop offset="0" stop-color="#f6ac6c"/><stop offset=".55" stop-color="#e07a3e"/><stop offset="1" stop-color="#b95a28"/></radialGradient>
+  <radialGradient id="gBall" cx=".35" cy=".3" r=".7"><stop offset="0" stop-color="#f08e7a"/><stop offset=".6" stop-color="#cf4a39"/><stop offset="1" stop-color="#9c2f22"/></radialGradient>
+  <radialGradient id="gVig" cx=".5" cy=".5" r=".72"><stop offset=".6" stop-color="#000" stop-opacity="0"/><stop offset="1" stop-color="#1a0e05" stop-opacity=".45"/></radialGradient>
+  <pattern id="pStripe" width="46" height="46" patternUnits="userSpaceOnUse"><rect width="20" height="46" fill="#fff" opacity=".07"/></pattern>
+  <g id="bg">
+   <rect width="1600" height="640" fill="url(#gWall)"/>
+   <rect width="1600" height="640" fill="url(#pStripe)"/>
+   <!-- picture frame -->
+   <rect x="1170" y="130" width="240" height="176" rx="8" fill="#7a5534"/>
+   <rect x="1184" y="144" width="212" height="148" fill="#d4e6e1"/>
+   <circle cx="1350" cy="186" r="20" fill="#f3c56b"/>
+   <path d="M1184 292 L1250 210 L1295 255 L1335 222 L1396 292 Z" fill="#86ad9e"/>
+   <!-- shelf -->
+   <rect x="600" y="210" width="230" height="14" rx="3" fill="#9a6b42"/>
+   <rect x="622" y="160" width="26" height="50" rx="4" fill="#6f9a8e"/><rect x="652" y="172" width="20" height="38" rx="4" fill="#d9a93a"/><rect x="676" y="150" width="18" height="60" rx="4" fill="#c4643c"/>
+   <circle cx="780" cy="190" r="20" fill="#e8dcc6"/><circle cx="780" cy="190" r="12" fill="#c7b493"/>
+   <!-- baseboard -->
+   <rect y="600" width="1600" height="40" fill="#c69968"/><rect y="600" width="1600" height="4" fill="#a97a4b"/>
+   <!-- floor -->
+   <rect y="640" width="1600" height="260" fill="url(#gFloor)"/>
+   <g stroke="#6e3f1f" stroke-width="3" opacity=".3">
+    <line x1="140" y1="640" x2="-300" y2="900"/><line x1="290" y1="640" x2="-50" y2="900"/><line x1="440" y1="640" x2="200" y2="900"/><line x1="590" y1="640" x2="450" y2="900"/><line x1="740" y1="640" x2="700" y2="900"/><line x1="890" y1="640" x2="950" y2="900"/><line x1="1040" y1="640" x2="1200" y2="900"/><line x1="1190" y1="640" x2="1450" y2="900"/><line x1="1340" y1="640" x2="1700" y2="900"/><line x1="1490" y1="640" x2="1950" y2="900"/>
+   </g>
+   <g stroke="#6e3f1f" stroke-width="2" opacity=".18"><line x1="0" y1="690" x2="1600" y2="690"/><line x1="0" y1="760" x2="1600" y2="760"/><line x1="0" y1="845" x2="1600" y2="845"/></g>
+   <!-- lamp -->
+   <circle cx="250" cy="400" r="460" fill="url(#gGlow)"/>
+   <polygon points="185,440 315,440 420,720 80,720" fill="#fff1c9" opacity=".14"/>
+   <ellipse cx="250" cy="706" rx="74" ry="16" fill="#3a2414" opacity=".35"/>
+   <ellipse cx="250" cy="698" rx="66" ry="15" fill="#5b3a24"/>
+   <rect x="244" y="430" width="12" height="268" fill="#6b4a30"/>
+   <path d="M168 442 L332 442 L292 326 L208 326 Z" fill="#f6e2b4" stroke="#e1c487" stroke-width="3"/>
+   <ellipse cx="250" cy="442" rx="82" ry="11" fill="#fff6d8"/>
+   <!-- plant -->
+   <ellipse cx="1440" cy="742" rx="80" ry="14" fill="#3a2414" opacity=".3"/>
+   <path d="M1385 640 C1350 560 1360 500 1395 470 C1400 540 1420 590 1430 640 Z" fill="#5f8c50"/>
+   <path d="M1440 640 C1440 540 1470 480 1520 455 C1500 530 1475 600 1455 640 Z" fill="#6f9d5e"/>
+   <path d="M1420 640 C1400 560 1420 500 1450 440 C1460 520 1450 590 1440 640 Z" fill="#7aaa66"/>
+   <path d="M1378 630 L1502 630 L1488 742 L1392 742 Z" fill="#c7663d"/><rect x="1370" y="624" width="140" height="20" rx="5" fill="#d8784c"/>
+   <!-- ball -->
+   <ellipse cx="846" cy="802" rx="40" ry="8" fill="#3a1f0e" opacity=".35"/>
+   <circle cx="840" cy="768" r="34" fill="url(#gBall)"/>
+   <path d="M812 760 Q840 748 868 762" stroke="#fff" stroke-width="3" fill="none" opacity=".45"/>
+  </g>
+  <g id="cat">
+   <ellipse cx="4" cy="2" rx="92" ry="13" fill="#3a1f0e" opacity=".3"/>
+   <path d="M-58 -40 C-118 -48 -124 -120 -92 -150" fill="none" stroke="#c9652f" stroke-width="20" stroke-linecap="round"/>
+   <ellipse cx="0" cy="-72" rx="68" ry="72" fill="url(#gClay)"/>
+   <ellipse cx="14" cy="-58" rx="36" ry="44" fill="#f5c597"/>
+   <ellipse cx="-34" cy="-8" rx="26" ry="12" fill="#d77a40"/>
+   <ellipse cx="34" cy="-8" rx="26" ry="12" fill="#e58f50"/>
+   <ellipse cx="50" cy="-84" rx="13" ry="30" transform="rotate(-20 50 -84)" fill="#e2884a"/>
+   <path d="M-46 -196 L-52 -258 L-6 -214 Z M18 -216 L58 -256 L58 -190 Z" fill="#d9733a"/>
+   <path d="M-40 -205 L-44 -240 L-18 -214 Z M28 -214 L50 -238 L50 -200 Z" fill="#f1a68a"/>
+   <circle cx="6" cy="-160" r="58" fill="url(#gClay)"/>
+   <path d="M-8 -216 l4 18 M8 -218 l0 18 M24 -214 l-3 17" stroke="#b9541f" stroke-width="4" stroke-linecap="round" opacity=".55"/>
+   <ellipse cx="-12" cy="-162" rx="8" ry="12" fill="#2b1c14"/><ellipse cx="30" cy="-162" rx="8" ry="12" fill="#2b1c14"/>
+   <circle cx="-9" cy="-166" r="3" fill="#fff"/><circle cx="33" cy="-166" r="3" fill="#fff"/>
+   <ellipse cx="-30" cy="-138" rx="10" ry="6" fill="#f08e75" opacity=".5"/><ellipse cx="50" cy="-138" rx="10" ry="6" fill="#f08e75" opacity=".5"/>
+   <ellipse cx="10" cy="-138" rx="24" ry="15" fill="#f7d3aa"/>
+   <path d="M4 -148 h12 l-6 7 z" fill="#d9675e"/>
+   <path d="M10 -141 q-5 8 -11 4 M10 -141 q5 8 11 4" stroke="#7a3d22" stroke-width="2.2" fill="none" stroke-linecap="round"/>
+   <path d="M-12 -140 L-48 -146 M-12 -134 L-46 -130 M32 -140 L68 -146 M32 -134 L66 -130" stroke="#fff4e6" stroke-width="1.8" opacity=".85"/>
+  </g>
+  <g id="catSil">
+   <path d="M-58 -40 C-118 -48 -124 -120 -92 -150" fill="none" stroke="currentColor" stroke-width="20" stroke-linecap="round"/>
+   <ellipse cx="0" cy="-72" rx="68" ry="72" fill="currentColor"/>
+   <path d="M-46 -196 L-52 -258 L-6 -214 Z M18 -216 L58 -256 L58 -190 Z" fill="currentColor"/>
+   <circle cx="6" cy="-160" r="58" fill="currentColor"/>
+   <ellipse cx="-34" cy="-8" rx="26" ry="12" fill="currentColor"/><ellipse cx="34" cy="-8" rx="26" ry="12" fill="currentColor"/>
+   <ellipse cx="50" cy="-84" rx="13" ry="30" transform="rotate(-20 50 -84)" fill="currentColor"/>
+  </g>
+ </defs>
+</svg>
+
+<!-- TITLE BAR -->
+<div id="titlebar" class="abs">
+ <svg class="appic" viewBox="0 0 20 20"><circle cx="10" cy="11" r="8" fill="#d9653b"/><path d="M4 7 L4 1.5 L8.5 5 Z M16 7 L16 1.5 L11.5 5 Z" fill="#d9653b"/><circle cx="7.3" cy="10.5" r="1.2" fill="#fff"/><circle cx="12.7" cy="10.5" r="1.2" fill="#fff"/></svg>
+ <span style="font-weight:600;color:var(--ink)">Mrow Animate</span>
+ <span class="menu" style="margin-left:18px"><span>File</span><span>Edit</span><span>Capture</span><span>View</span><span>Window</span><span>Help</span></span>
+ <div class="wc">
+  <span><svg width="10" height="10"><line x1="0" y1="5" x2="10" y2="5" stroke="#6c5d50"/></svg></span>
+  <span><svg width="10" height="10"><rect x=".5" y=".5" width="9" height="9" fill="none" stroke="#6c5d50"/></svg></span>
+  <span><svg width="10" height="10"><path d="M0 0 L10 10 M10 0 L0 10" stroke="#6c5d50"/></svg></span>
+ </div>
+</div>
+
+<!-- SIDEBAR (modes) -->
+<nav id="sidebar" class="abs">
+ <div class="mode on"><svg viewBox="0 0 24 24"><path d="M3 8.5A2 2 0 0 1 5 6.5h2.2l1.6-2.2h6.4l1.6 2.2H19a2 2 0 0 1 2 2V18a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><circle cx="12" cy="13" r="3.8"/></svg>Shoot</div>
+ <div class="mode"><svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M7 12h4M7 15.5h7"/></svg>Library</div>
+ <div class="mode"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="8" height="7" rx="1.5" transform="rotate(-5 7 8.5)"/><rect x="13" y="5" width="8" height="7" rx="1.5" transform="rotate(4 17 8.5)"/><rect x="8" y="13" width="8" height="7" rx="1.5"/></svg>Storyboard</div>
+ <div class="mode"><svg viewBox="0 0 24 24"><path d="M3 12h2M7 8v8M11 5v14M15 9v6M19 7v10M21 12h0"/></svg>Audio</div>
+ <div class="mode"><svg viewBox="0 0 24 24"><path d="M12 3v12M7.5 7.5 12 3l4.5 4.5"/><path d="M5 13v5a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-5"/></svg>Export</div>
+ <div class="sep"></div>
+ <div class="mode"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1"/></svg>Settings</div>
+ <div class="grow"></div>
+ <div class="mode" style="height:50px;margin-bottom:10px"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .9-1 1.7M12 17h0"/></svg>Help</div>
+ <span class="cb" style="left:60px;top:6px">1</span>
+</nav>
+
+<!-- HEADER -->
+<header id="hdr" class="abs">
+ <span class="cb" style="left:6px;top:15px">2</span>
+ <div class="proj">Mrow — Episode 1 <svg width="10" height="10" viewBox="0 0 10 10"><path d="M2 3.5 5 6.5 8 3.5" stroke="#6c5d50" stroke-width="1.6" fill="none"/></svg></div>
+ <span class="crumb">›&nbsp; <b>Shot 3</b> &nbsp;<span class="sm">· “The Ball”</span></span>
+ <span class="sm muted" style="margin-left:8px">Autosaved 2 min ago</span>
+ <div class="grow"></div>
+ <span class="iconbtn"><svg viewBox="0 0 24 24"><path d="M9 14 4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/></svg></span>
+ <span class="iconbtn"><svg viewBox="0 0 24 24"><path d="m15 14 5-5-5-5"/><path d="M20 9H10a6 6 0 0 0 0 12h3"/></svg></span>
+ <span class="chip"><b style="color:var(--ink)">24 fps</b></span>
+ <span class="chip">16:9 · 1920×1080</span>
+ <span class="chip"><svg width="18" height="10" viewBox="0 0 18 10"><rect x=".5" y=".5" width="15" height="9" rx="2" fill="none" stroke="#6c5d50"/><rect x="2" y="2" width="10" height="6" rx="1" fill="#5fa89f"/><rect x="16" y="3" width="1.5" height="4" fill="#6c5d50"/></svg>82%</span>
+ <span class="chip">SD · 1,240 left</span>
+ <span class="chip status"><span class="pulse"></span>Canon EOS · USB · Live</span>
+</header>
+
+<!-- STORYBOARD STRIP -->
+<section id="strip" class="abs">
+ <span class="cb" style="left:-6px;top:0px">3</span>
+ <div class="lbl">
+  <div class="t">STORYBOARD</div>
+  <div class="s">Shot 3 · 7 panels</div>
+  <div class="sm muted" style="margin-top:1px">target poses</div>
+  <div class="add">+ Add panel</div>
+ </div>
+ <div id="cards"></div>
+ <div class="prog">
+  <div style="display:flex;align-items:baseline;justify-content:space-between"><b style="font-size:13px">Shot progress</b><span class="sm muted"><b style="color:var(--ink)">48</b> / 120 frames</span></div>
+  <div class="bar" style="margin-top:7px"><i style="width:40%"></i></div>
+  <div class="sm" style="margin-top:9px;color:var(--ink2)">Next target <b style="color:var(--clay)">F52 “Jump!”</b> · 4 frames to go</div>
+  <div style="display:flex;align-items:center;gap:7px;margin-top:8px" class="sm"><span class="sw on"></span><span style="color:var(--ink2)">Show target ghost on live view</span></div>
+ </div>
+</section>
+
+<!-- LIBRARY -->
+<section id="library" class="card">
+ <span class="cb" style="left:-7px;top:-7px">4</span>
+ <div class="ch"><span class="ico"><svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg></span><b>Library</b><span class="grow"></span>
+  <span class="iconbtn" style="width:24px;height:24px"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6"/><path d="m20 20-4.5-4.5"/></svg></span>
+  <span class="iconbtn" style="width:24px;height:24px"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/></svg></span>
+ </div>
+ <div class="tabs"><span>Storyboard</span><span class="on">Track 1</span><span>Track 2</span><span>All</span></div>
+ <div class="folders">
+  <span class="folder"><svg viewBox="0 0 16 16"><path d="M1.5 4.5a1 1 0 0 1 1-1h3l1.5 1.5h6.5a1 1 0 0 1 1 1v6.5a1 1 0 0 1-1 1h-11a1 1 0 0 1-1-1z" fill="#e3c88f"/></svg>Shot 1 <span class="muted">96</span></span>
+  <span class="folder"><svg viewBox="0 0 16 16"><path d="M1.5 4.5a1 1 0 0 1 1-1h3l1.5 1.5h6.5a1 1 0 0 1 1 1v6.5a1 1 0 0 1-1 1h-11a1 1 0 0 1-1-1z" fill="#e3c88f"/></svg>Shot 2 <span class="muted">64</span></span>
+  <span class="folder on"><svg viewBox="0 0 16 16"><path d="M1.5 4.5a1 1 0 0 1 1-1h3l1.5 1.5h6.5a1 1 0 0 1 1 1v6.5a1 1 0 0 1-1 1h-11a1 1 0 0 1-1-1z" fill="#d9a93a"/></svg>Shot 3 <span style="opacity:.7">48</span></span>
+ </div>
+ <div class="grid" id="libgrid"></div>
+ <div class="libfoot"><span>Showing F37–F48 of 48 · 1.9 GB RAW</span><span class="grow"></span><span style="color:var(--clay);font-weight:600">Open Library ›</span></div>
+</section>
+
+<!-- SEGMENTED CONTROL -->
+<div id="seg" class="abs">
+ <span class="cb" style="left:-9px;top:-7px">5</span>
+ <span class="act"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="3" fill="currentColor" stroke="none"/><circle cx="8" cy="8" r="6"/></svg>Live</span>
+ <span class="tog"><svg viewBox="0 0 16 16"><path d="M3 13V7a5 5 0 0 1 10 0v6l-2-1.5L9.5 13 8 11.5 6.5 13 5 11.5z"/></svg>Onion</span>
+ <span class="tog"><svg viewBox="0 0 16 16"><rect x="2" y="2.5" width="12" height="11" rx="2"/><path d="M10 2.5 6.5 13.5"/></svg>Split</span>
+ <span class="tog"><svg viewBox="0 0 16 16"><rect x="2" y="2.5" width="12" height="11" rx="2"/><path d="M6 2.5v11M10 2.5v11M2 6.2h12M2 9.8h12"/></svg>Guides</span>
+ <span><svg viewBox="0 0 16 16"><path d="M2 5V2h3M11 2h3v3M14 11v3h-3M5 14H2v-3"/><circle cx="8" cy="8" r="2"/></svg>Focus</span>
+</div>
+
+<!-- LIVE VIEW -->
+<div id="live" class="abs">
+ <span class="cb" style="left:-8px;top:24px">6</span>
+ <div class="in">
+  <svg viewBox="0 0 1600 900" preserveAspectRatio="xMidYMid slice">
+   <use href="#bg"/>
+   <!-- target ghost (storyboard F52) -->
+   <g transform="translate(560 640) rotate(-10)" fill="none" stroke="#fff" stroke-width="4" stroke-dasharray="10 9" opacity=".55">
+    <ellipse cx="0" cy="-72" rx="68" ry="72"/><circle cx="6" cy="-160" r="58"/><path d="M-46 -196 L-52 -258 L-6 -214 M18 -216 L58 -256 L58 -190"/>
+   </g>
+   <!-- onion skins T1 -->
+   <use href="#catSil" transform="translate(328 800) scale(1.45 1.40)" style="color:#e9f4ff" opacity=".17"/>
+   <use href="#catSil" transform="translate(362 800) scale(1.45 1.36)" style="color:#e9f4ff" opacity=".25"/>
+   <use href="#catSil" transform="translate(396 800) scale(1.45 1.32)" style="color:#e9f4ff" opacity=".34"/>
+   <use href="#cat" transform="translate(432 800) scale(1.45 1.28)"/>
+   <!-- onion skins T2 -->
+   <use href="#catSil" transform="translate(1196 800) scale(-1.45 1.45)" style="color:#e9f4ff" opacity=".2"/>
+   <use href="#catSil" transform="translate(1178 800) scale(-1.45 1.45)" style="color:#e9f4ff" opacity=".3"/>
+   <use href="#cat" transform="translate(1160 800) scale(-1.45 1.45)"/>
+   <!-- split tints -->
+   <polygon points="0,0 960,0 633,900 0,900" fill="#5fa89f" opacity=".16"/>
+   <polygon points="960,0 1600,0 1600,900 633,900" fill="#d9a93a" opacity=".15"/>
+   <line x1="963" y1="0" x2="636" y2="900" stroke="#000" stroke-width="6" opacity=".18"/>
+   <line x1="960" y1="0" x2="633" y2="900" stroke="#fff" stroke-width="4.5" stroke-dasharray="22 12"/>
+   <!-- thirds -->
+   <g stroke="#fff" stroke-width="2" opacity=".28"><line x1="533" y1="0" x2="533" y2="900"/><line x1="1067" y1="0" x2="1067" y2="900"/><line x1="0" y1="300" x2="1600" y2="300"/><line x1="0" y1="600" x2="1600" y2="600"/></g>
+   <!-- split handle -->
+   <circle cx="796" cy="450" r="22" fill="#fff" stroke="#d9653b" stroke-width="4"/>
+   <path d="M786 444 a11 11 0 1 1 1 13" fill="none" stroke="#d9653b" stroke-width="3.5" stroke-linecap="round"/><path d="M782 452 l5 6 5 -5" fill="none" stroke="#d9653b" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>
+   <!-- AF point on face -->
+   <g stroke="#fff" stroke-width="4" fill="none" opacity=".9">
+    <path d="M356 470 v-22 h22 M502 448 h22 v22 M524 580 v22 h-22 M378 602 h-22 v-22"/>
+   </g>
+   <rect width="1600" height="900" fill="url(#gVig)"/>
+  </svg>
+  <div class="hud" style="left:12px;top:12px"><span class="rec"></span><b>LIVE</b><span style="opacity:.75">· 5x zoom ready</span></div>
+  <div class="tchip" style="left:62px;top:52px;background:rgba(63,138,129,.88)"><b style="color:#3f8a81">T1</b>Track 1</div>
+  <div class="tchip" style="left:600px;top:52px;background:rgba(185,138,32,.9)"><b style="color:#b98a20">T2</b>Track 2</div>
+  <div class="hud" style="right:12px;top:12px;background:rgba(217,101,59,.9)">Next <b>F49</b> · target F52</div>
+  <div class="hud" style="left:426px;top:216px;height:20px;font-size:10.5px;padding:0 7px">70°</div>
+  <div class="hud" style="left:180px;top:205px;height:19px;font-size:10.5px;padding:0 7px;background:rgba(255,255,255,.88);color:#3b2f27"><b>Face</b></div>
+  <div class="hud" style="left:318px;top:168px;height:19px;font-size:10px;padding:0 7px;background:rgba(255,255,255,.75);color:#3b2f27">target F52 ghost</div>
+  <div class="hud" style="left:12px;bottom:12px;gap:10px"><span><b>ISO</b> 100</span><span><b>f/</b>8</span><span>1/10s</span><span>5200K</span><span style="background:rgba(255,255,255,.2);border-radius:5px;padding:0 5px;font-weight:700">RAW</span></div>
+  <div class="hud" style="right:12px;bottom:12px;gap:8px">
+   <svg width="54" height="16" viewBox="0 0 54 16"><path d="M0 16 L4 14 L8 12 L12 9 L16 10 L20 6 L24 4 L28 6 L32 3 L36 5 L40 8 L44 11 L48 13 L54 16 Z" fill="rgba(255,255,255,.7)"/></svg>
+   <span>Onion · Last 3 · Blend 45%</span>
+  </div>
+ </div>
+</div>
+
+<!-- CAPTURE BAR -->
+<div id="capbar" class="abs">
+ <span class="cb" style="left:-8px;top:-4px">7</span>
+ <span class="ghostbtn" style="margin-left:6px"><svg viewBox="0 0 16 16"><path d="M3 3h2v10H3zM13 3v10L6 8z"/></svg></span>
+ <span class="ghostbtn" style="margin-left:6px;padding:0 13px 0 11px;color:var(--ink)"><svg viewBox="0 0 16 16"><path d="M4 2.5v11l9.5-5.5z"/></svg>Play last 12</span>
+ <span class="ghostbtn" style="margin-left:6px"><svg viewBox="0 0 16 16" style="fill:none;stroke:currentColor;stroke-width:1.6"><path d="M3 9V7a3 3 0 0 1 3-3h7M11 2l2 2-2 2M13 7v2a3 3 0 0 1-3 3H3M5 14l-2-2 2-2"/></svg>Loop</span>
+ <div class="capture"><span class="sh"><i></i></span>Capture<span class="kbd">Space</span></div>
+ <div class="grow"></div>
+ <span class="sm muted" style="margin-right:8px">Hold</span>
+ <span class="stepper"><span>−</span><b>×1</b><span>+</span></span>
+ <span class="ghostbtn" style="margin-left:8px;color:var(--ink)">Shoot <b>T1</b> + <b>T2</b> <svg viewBox="0 0 10 10" style="width:9px;height:9px"><path d="M2 3.5 5 6.5 8 3.5" stroke="currentColor" stroke-width="1.6" fill="none"/></svg></span>
+</div>
+
+<!-- RIGHT COLUMN -->
+<aside id="rcol" class="abs">
+ <div class="card" style="top:0;height:206px">
+  <span class="cb" style="left:-7px;top:-7px">8</span>
+  <div class="ch"><span class="ico"><svg viewBox="0 0 24 24"><path d="M3 8.5A2 2 0 0 1 5 6.5h2.2l1.6-2.2h6.4l1.6 2.2H19a2 2 0 0 1 2 2V18a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><circle cx="12" cy="13" r="3.8"/></svg></span><b>Camera</b><span class="grow"></span><span class="sm muted">Canon EOS · Manual</span></div>
+  <div class="preset"><span class="pv"></span><span class="sm muted" style="font-weight:400">Preset</span>Key Light Warm<span class="grow"></span><svg width="10" height="10" viewBox="0 0 10 10"><path d="M2 3.5 5 6.5 8 3.5" stroke="#6c5d50" stroke-width="1.6" fill="none"/></svg></div>
+  <div class="dials">
+   <div class="dial"><small>ISO</small><b>100</b><i class="l">‹</i><i class="r">›</i></div>
+   <div class="dial"><small>Aperture</small><b>f/8</b><i class="l">‹</i><i class="r">›</i></div>
+   <div class="dial"><small>Shutter</small><b>1/10<span>s</span></b><i class="l">‹</i><i class="r">›</i></div>
+  </div>
+  <div class="row2">
+   <div class="wb"><small>White bal.</small><b>5200K</b><div class="kbar"><span style="left:57%"></span></div></div>
+   <div class="q"><small>Quality</small><b>RAW</b></div>
+  </div>
+ </div>
+
+ <div class="card" style="top:216px;height:186px">
+  <span class="cb" style="left:-7px;top:-7px">9</span>
+  <div class="ch"><span class="ico"><svg viewBox="0 0 24 24"><path d="M5 20V10a7 7 0 0 1 14 0v10l-2.5-2-2.3 2-2.2-2-2.2 2-2.3-2z"/><circle cx="9.5" cy="10.5" r=".8" fill="currentColor"/><circle cx="14.5" cy="10.5" r=".8" fill="currentColor"/></svg></span><b>Onion skin</b><span class="grow"></span><span class="sw on"></span></div>
+  <div class="orow"><span style="width:62px">Show</span><span class="grow"></span><span class="stepper" style="height:30px"><span>−</span><b style="min-width:110px">Last 3 frames</b><span>+</span></span></div>
+  <div class="orow"><span style="width:62px">Strength</span><div class="slider"><i style="width:45%"></i><b style="left:45%"></b></div><b style="width:34px;text-align:right;color:var(--ink)">45%</b></div>
+  <div class="mchips"><span class="on">Blend</span><span>Flip</span><span>Difference</span><span>Tint</span></div>
+  <div class="orow" style="height:22px;margin-top:9px"><span class="sw on" style="transform:scale(.9)"></span><span style="color:var(--ink)">Smart average</span><span class="sm muted">steady background</span><span class="grow"></span><svg width="15" height="15" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6.5" fill="none" stroke="#9c8c7a" stroke-width="1.3"/><path d="M8 7v4M8 4.8v0" stroke="#9c8c7a" stroke-width="1.6" stroke-linecap="round"/></svg></div>
+ </div>
+
+ <div class="card" style="top:412px;height:110px">
+  <span class="cb" style="left:-7px;top:-7px">10</span>
+  <div class="ch"><span class="ico"><svg viewBox="0 0 24 24"><path d="M3 8V4h4M17 4h4v4M21 16v4h-4M7 20H3v-4"/><circle cx="12" cy="12" r="3"/></svg></span><b>Focus</b><span class="sm muted">· Face · 5x</span><span class="grow"></span><span class="sm muted">collapsed</span><svg width="12" height="12" viewBox="0 0 10 10"><path d="M3.5 2 6.5 5 3.5 8" stroke="#6c5d50" stroke-width="1.6" fill="none"/></svg></div>
+  <div style="display:flex;gap:6px;margin-top:9px;align-items:center">
+   <span class="fp on"><svg width="11" height="11" viewBox="0 0 12 12"><circle cx="6" cy="6" r="4.5" fill="none" stroke="currentColor" stroke-width="1.5"/><circle cx="6" cy="6" r="1.6" fill="currentColor"/></svg>Face</span>
+   <span class="fp">Background</span>
+   <span class="fp" style="padding:0 8px">+</span>
+   <span class="grow"></span>
+   <span class="fp on" style="padding:0 9px">5x</span><span class="fp" style="padding:0 9px">10x</span>
+  </div>
+  <div style="display:flex;gap:8px;margin-top:8px;align-items:center">
+   <div class="nudge"><span>&lt;&lt;&lt;</span><span>&lt;&lt;</span><span>&lt;</span><span>&gt;</span><span>&gt;&gt;</span><span>&gt;&gt;&gt;</span></div>
+   <span class="grow"></span>
+   <span class="sm" style="color:var(--ink2)">Peaking</span><span class="sw"></span>
+  </div>
+ </div>
+</aside>
+
+<!-- TIMELINE -->
+<section id="timeline" class="card">
+ <span class="cb" style="left:-7px;top:-7px">11</span>
+ <div class="tlh">
+  <b style="font-size:14.5px;margin-left:4px">Timeline</b>
+  <div class="minimap" style="margin-left:10px">
+   <span style="width:92px">Shot 1 · 96f</span><span style="width:66px">Shot 2 · 64f</span><span class="on" style="width:118px">Shot 3 · 120f</span>
+   <span style="background:transparent;color:var(--clay);font-weight:700;padding:0 6px">+</span>
+  </div>
+  <div class="grow"></div>
+  <span style="font-size:14px"><b>Shot 3</b> <span class="muted">·</span> Frame <b style="color:var(--clay)">48</b> <span class="muted">/ 120</span></span>
+  <span class="chip" style="height:24px;font-variant-numeric:tabular-nums">00:00:02:00</span>
+  <span class="chip" style="height:24px"><b style="color:var(--ink)">24 fps</b></span>
+  <div class="grow"></div>
+  <span class="sm muted">Zoom</span>
+  <div class="slider" style="flex:none;width:110px;height:5px"><i style="width:62%"></i><b style="left:62%;width:14px;height:14px;top:-5px;margin-left:-7px"></b></div>
+  <span class="chip" style="height:24px">Snap to targets</span>
+ </div>
+ <div id="tlgrid">
+  <div class="lcol">
+   <div class="lrow" style="top:22px;height:24px"><svg width="12" height="14" viewBox="0 0 12 14"><circle cx="6" cy="5" r="4" fill="#d9653b"/><path d="M6 9v5" stroke="#d9653b" stroke-width="1.6"/></svg>Storyboard<span class="cb" style="position:static;margin-left:auto;flex:none">12</span></div>
+   <div class="lrow" style="top:50px;height:58px"><span class="dotc" style="background:var(--teal)"></span><div>Track 1<small>main · T1</small></div><span class="cb" style="position:static;margin-left:auto;flex:none">13</span></div>
+   <div class="lrow" style="top:110px;height:58px"><span class="dotc" style="background:var(--mus)"></span><div>Track 2<small>dup. actor · T2</small></div></div>
+   <div class="lrow" style="top:170px;height:36px"><div>Audio<small style="font-size:10px;white-space:nowrap"><span style="color:var(--clay)">●</span> Dlg <span style="color:var(--kraft2)">●</span> Music</small></div><span class="cb" style="position:static;margin-left:auto;flex:none">14</span></div>
+  </div>
+  <div id="lanes"></div>
+ </div>
+</section>
+
+<script>
+// ---------- helpers ----------
+function thumbSVG(track,f,preset){
+  const x1 = 300 + (f-28)*6, x2 = 1250 - (f-28)*3;
+  let s = `<svg viewBox="0 0 1600 900" preserveAspectRatio="xMidYMid slice"><use href="#bg"/>`;
+  if(track===1||track===0) s += `<use href="#cat" transform="translate(${x1} 800) scale(1.45)"/>`;
+  if(track===2||track===0) s += `<use href="#cat" transform="translate(${x2} 800) scale(-1.45 1.45)"/>`;
+  if(preset==='night') s += `<rect width="1600" height="900" fill="#1f3a78" opacity=".5"/>`;
+  return s+`</svg>`;
+}
+const EYE = `<svg width="9" height="9" viewBox="0 0 12 12"><path d="M1 6s2-3.5 5-3.5S11 6 11 6 9 9.5 6 9.5 1 6 1 6z" fill="none" stroke="#fff" stroke-width="1.4"/><circle cx="6" cy="6" r="1.6" fill="#fff"/></svg>`;
+
+// ---------- storyboard cards ----------
+function sCat(x,y,tilt,mirror,look,sy){
+  const m = mirror?-1:1;
+  return `<g transform="translate(${x} ${y}) scale(${m} ${sy||1}) rotate(${tilt})" stroke="#4b4038" stroke-width="1.3" fill="none" stroke-linecap="round" stroke-linejoin="round">
+   <ellipse cx="0" cy="-9" rx="7" ry="9"/><circle cx="${look?-1:1}" cy="-23" r="6"/>
+   <path d="M-4 -27.5 L-5 -33.5 L-1 -28.8 M3 -28.8 L6.5 -33.5 L6.5 -27"/>
+   <path d="M-6 -4 C-13 -5 -14 -13 -11 -17"/>
+   <circle cx="${look?-3:3.6}" cy="-23.5" r=".7" fill="#4b4038"/></g>`;
+}
+function sketch(p){
+  let o = `<svg viewBox="0 0 120 64"><path d="M3 58 Q30 56 60 58 T117 57" stroke="#4b4038" stroke-width="1" fill="none" opacity=".55"/>
+   <path d="M70 2 L52 62" stroke="#b9ab98" stroke-dasharray="3 3" stroke-width=".8"/>
+   <circle cx="${p.ball||80}" cy="${p.bally||54.5}" r="3.2" stroke="#4b4038" stroke-width="1.1" fill="#e9b3a6"/>`;
+  o += sCat(p.ax,p.ay||58,p.at||0,false,p.al,p.asy) + sCat(p.bx||104,58,p.bt||0,true,p.bl,1);
+  if(p.extra) o += p.extra;
+  return o + `</svg>`;
+}
+const cards = [
+  {f:'F1',n:'Sit apart',cls:'idx',rot:-2,done:1,p:{ax:22}},
+  {f:'F12',n:'Walk',cls:'kraft',rot:1.5,done:1,p:{ax:32,at:8,extra:'<path d="M14 40 h8 M12 46 h9 M15 52 h7" stroke="#4b4038" stroke-width="1" opacity=".6"/>'}},
+  {f:'F32',n:'Crouch',cls:'sticky',rot:-1,done:1,p:{ax:40,asy:.78,extra:'<path d="M36 30 q4 -4 8 0" stroke="#4b4038" stroke-width="1" fill="none"/>'}},
+  {f:'F52',n:'Jump!',cls:'idx',rot:1,target:1,p:{ax:48,ay:44,at:-14,extra:'<path d="M30 57 Q36 30 46 34" stroke="#d9653b" stroke-width="1.2" stroke-dasharray="2.5 2" fill="none"/><path d="M40 60 l-3 -3 M47 60 l0 -4 M54 60 l3 -3" stroke="#4b4038" stroke-width="1"/>'}},
+  {f:'F72',n:'Look left',cls:'kraft',rot:-1.5,p:{ax:44,bl:1,bx:100,extra:'<path d="M88 22 l-6 2 l6 2" stroke="#4b4038" stroke-width="1" fill="none"/>'}},
+  {f:'F96',n:'Ball pass',cls:'sticky',rot:2,p:{ax:40,ball:66,bally:40,extra:'<path d="M48 44 Q60 26 76 42" stroke="#4b4038" stroke-width="1" stroke-dasharray="2 2" fill="none"/>'}},
+  {f:'F120',n:'Bow',cls:'idx',rot:-1,p:{ax:30,at:22,bt:22}},
+];
+document.getElementById('cards').innerHTML = cards.map((c,i)=>`
+  <div class="sb ${c.cls} ${c.target?'target':''} ${c.done?'done':''}" style="left:${134+i*144}px;transform:rotate(${c.rot}deg)">
+   <div class="tape"></div>${sketch(c.p)}
+   <div class="cap"><span class="f hand" style="${c.target?'color:#c4542c':''}">${c.f}</span><span class="n">${c.n}</span></div>
+   ${c.done?'<span class="chk">✓</span>':''}${c.target?'<span class="tgt">Next target</span>':''}
+  </div>`).join('');
+
+// ---------- library ----------
+const lib=[];
+for(let f=37;f<=48;f++){
+  const night = (f===41||f===42);
+  const hold = (f===44);
+  const eye = [44,46,47].includes(f);
+  lib.push(`<div class="tile ${f===48?'sel':''}"><div class="th">${thumbSVG(1,f,night?'night':'')}</div>
+   ${eye?`<span class="eye">${EYE}</span>`:''}${hold?'<span class="hold">×2</span>':''}
+   <div class="lb"><i style="background:${night?'var(--night)':'var(--warm)'}"></i>F${f}${f===48?' · latest':''}${night?' <span class="muted">Night Blue</span>':''}</div></div>`);
+}
+document.getElementById('libgrid').innerHTML = lib.join('');
+
+// ---------- timeline ----------
+const F0=28, CELL=40, N=34;
+const lanes = document.getElementById('lanes');
+let h = '';
+const X = f => (f-F0)*CELL;
+// rows: ruler 0-18, storyboard 22-46, T1 50-108, T2 110-168, audio 170-206
+// ruler
+h += `<div style="position:absolute;left:0;top:0;width:1360px;height:18px;border-bottom:1px solid var(--line)"></div>`;
+for(let f=F0;f<F0+N;f++){
+  const major = f%4===0;
+  h += `<div style="position:absolute;left:${X(f)}px;top:${major?6:12}px;width:1px;height:${major?12:6}px;background:#cdbda4"></div>`;
+  if(major) h += `<div style="position:absolute;left:${X(f)+4}px;top:0;font-size:10px;color:var(--ink3)">${f}</div>`;
+}
+// storyboard lane bg
+h += `<div style="position:absolute;left:0;top:22px;width:1360px;height:24px;border-radius:7px;background:#f6efe2;border:1px dashed #e4d4ba"></div>`;
+// storyboard pins (lines through tracks)
+[[32,'F32','Crouch',false],[52,'F52','Jump!',true]].forEach(([f,lbl,n,t])=>{
+  const x = X(f)+CELL/2;
+  h += `<div style="position:absolute;left:${x}px;top:22px;width:0;height:146px;border-left:1.5px dashed ${t?'#d9653b':'#b79a70'};opacity:.85"></div>`;
+  h += `<div style="position:absolute;left:${x-15}px;top:24px;width:30px;height:20px;border-radius:3px;background:${t?'#fffefb':'#fbeeb0'};box-shadow:0 2px 4px rgba(80,50,20,.35);overflow:hidden;${t?'outline:2px solid #d9653b;':''}">${sketch(cards.find(c=>c.f===lbl).p)}</div>`;
+  h += `<div style="position:absolute;left:${x-3}px;top:19px;width:7px;height:7px;border-radius:50%;background:#d9653b;box-shadow:0 1px 2px rgba(0,0,0,.3)"></div>`;
+  h += `<div class="hand" style="position:absolute;left:${x+19}px;top:25px;font-size:11.5px;font-weight:700;color:${t?'#c4542c':'#5b4a3a'}">${lbl} <span style="font-family:Segoe UI;font-weight:400;font-size:10.5px;color:var(--ink3)">${n}</span></div>`;
+});
+// tracks
+function track(top, color, items, presets, eyes){
+  let s = `<div class="film" style="top:${top+13}px;background:${color}"></div>`;
+  // future (uncaptured) area lighter
+  s += `<div style="position:absolute;left:${X(49)}px;top:${top+13}px;width:${1360-X(49)}px;height:44px;border-radius:0 7px 7px 0;background:rgba(255,253,248,.45)"></div>`;
+  items.forEach(([f,len,preset])=>{
+    const w = len*CELL-6;
+    s += `<div class="fr" style="left:${X(f)+3}px;top:${top+22}px;width:${w}px">${thumbSVG(top<100?1:2,f,preset)}</div>`;
+    if(len>1) s += `<span class="fhold" style="left:${X(f)+len*CELL-24}px;top:${top+35}px">×${len}</span>`;
+    if(eyes.includes(f)) s += `<span class="feye" style="left:${X(f)+len*CELL-17}px;top:${top+16}px">${EYE}</span>`;
+    if(f===48) s += `<div style="position:absolute;left:${X(f)+1}px;top:${top+20}px;width:${CELL-2}px;height:30px;border-radius:4px;outline:2px solid #fff;box-shadow:0 0 0 4px rgba(217,101,59,.8)"></div>`;
+  });
+  for(let f=49;f<F0+N;f++) s += `<div class="fr future" style="left:${X(f)+3}px;top:${top+22}px;width:${CELL-6}px"></div>`;
+  presets.forEach(([a,b,name,kind])=>{
+    const bg = kind==='night'?'var(--night)':'#f0c48e';
+    const fg = kind==='night'?'#fff':'#6a4310';
+    s += `<div class="pbar" style="left:${X(a)+2}px;top:${top}px;width:${X(b)-X(a)-4}px;background:${bg};color:${fg}">${name}</div>`;
+  });
+  return s;
+}
+const t1 = []; for(let f=28;f<=48;f++){ if(f===34||f===45) continue; t1.push([f,(f===33||f===44)?2:1,(f===41||f===42)?'night':'']); }
+const t2 = []; for(let f=28;f<=48;f++){ if(f===39) continue; t2.push([f,(f===38)?2:1,(f===44||f===45)?'night':'']); }
+h += track(50,'linear-gradient(180deg,#6fb3aa,#5aa197)',t1,[[28,41,'Key Light Warm'],[41,43,'Night Blue','night'],[43,49,'Key Light Warm']],[32,44,46,47]);
+h += track(110,'linear-gradient(180deg,#e2b452,#d3a239)',t2,[[28,44,'Key Light Warm'],[44,46,'Night Blue','night'],[46,49,'Key Light Warm']],[45,46,47]);
+// audio lane
+let wave1='M0 18', wave1b='', music='M0 18', musicb='';
+const dlg=[], mus=[];
+for(let x=0;x<=1360;x+=4){
+  const env = Math.max(0, Math.sin((x-40)/1360*Math.PI*5.2)) ;
+  const a = (env>0.15? env*13*(0.55+0.45*Math.abs(Math.sin(x*0.37)*Math.cos(x*0.11))) : 0.6);
+  dlg.push([x,a]);
+  const m = 4.5+2.2*Math.sin(x/37)+1.6*Math.abs(Math.sin(x*0.23));
+  mus.push([x,m]);
+}
+const path = (arr)=> 'M'+arr.map(([x,a])=>`${x} ${18-a}`).join(' L')+' L'+arr.slice().reverse().map(([x,a])=>`${x} ${18+a}`).join(' L')+' Z';
+h += `<div style="position:absolute;left:0;top:170px;width:1360px;height:36px;border-radius:8px;background:#f7efe1;border:1px solid #ecdfc7;overflow:hidden">
+  <svg width="1360" height="36" viewBox="0 0 1360 36" style="position:absolute;left:0;top:0"><path d="${path(mus)}" fill="#c9a87a" opacity=".55"/><path d="${path(dlg)}" fill="#d9653b" opacity=".7"/></svg></div>`;
+[[36,'door slam','#c8503a'],[50,'jump!','#3f8a81'],[58,'look left','#8b62a8']].forEach(([f,l,c])=>{
+  const x = X(f)+CELL/2;
+  h += `<div style="position:absolute;left:${x}px;top:170px;width:2px;height:36px;background:${c}"></div>`;
+  h += `<div style="position:absolute;left:${x+1}px;top:172px;height:15px;line-height:15px;padding:0 7px 0 6px;border-radius:0 8px 8px 0;background:${c};color:#fff;font-size:10px;font-weight:600;white-space:nowrap;box-shadow:0 1px 3px rgba(0,0,0,.2)">${l}</div>`;
+});
+// playhead at frame 48
+const px = X(48)+CELL/2;
+h += `<div style="position:absolute;left:${px-1}px;top:4px;width:2px;height:202px;background:#d9653b;z-index:6;box-shadow:0 0 0 1px rgba(255,255,255,.6)"></div>`;
+h += `<div style="position:absolute;left:${px-15}px;top:0;width:30px;height:16px;border-radius:6px;background:#d9653b;color:#fff;font-size:10.5px;font-weight:700;text-align:center;line-height:16px;z-index:7;box-shadow:0 2px 4px rgba(150,60,20,.4)">48</div>`;
+lanes.innerHTML = h;
+</script>
+</body>
+</html>

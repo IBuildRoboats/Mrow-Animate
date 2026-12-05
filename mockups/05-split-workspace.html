@@ -1,0 +1,678 @@
+﻿<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Mrow Animate — Split-shot Workspace</title>
+<style>
+:root{
+  --bg:#000;--p:#0b0b0d;--p2:#111115;--p3:#17171c;--ln:#1e1e25;--ln2:#2c2c36;
+  --tx:#f5f5f7;--dim:#a3a3ae;--dim2:#666672;
+  --cy:#22d3ee;--mg:#e879f9;--mg2:#f0abfc;--ye:#facc15;--li:#a3e635;
+  --rec:#ff3b47;--warm:#ff9b42;--nb:#3b82f6;--badge:#fb923c;
+  --mono:"Cascadia Mono","Cascadia Code",Consolas,"Courier New",monospace;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{width:1600px;height:1000px;overflow:hidden;background:#000;color:var(--tx);
+  font:12px/1.3 "Segoe UI",system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+.abs{position:absolute}
+.mono{font-family:var(--mono)}
+.dim{color:var(--dim)} .dim2{color:var(--dim2)}
+.sp{flex:1}
+.ic{width:14px;height:14px;display:inline-block;vertical-align:middle;flex:none}
+.row{display:flex;align-items:center;gap:6px}
+
+/* badges */
+.badge{position:absolute;width:18px;height:18px;border-radius:50%;background:rgba(251,146,60,.88);color:#000;
+  font:700 10.5px/18px "Segoe UI",sans-serif;text-align:center;z-index:60;box-shadow:0 0 0 2px rgba(0,0,0,.7)}
+
+/* title bar */
+.titlebar{left:0;top:0;width:1600px;height:32px;background:#000;border-bottom:1px solid var(--ln);display:flex;align-items:center;padding-left:10px;gap:14px}
+.logo{display:flex;align-items:center;gap:7px;font-weight:700;letter-spacing:.02em;font-size:12.5px}
+.menu{display:flex;gap:13px;color:var(--dim);font-size:12px}
+.crumb{position:absolute;left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:8px;font-size:12px}
+.crumb b{font-weight:600}
+.tag{font:600 9.5px/16px var(--mono);padding:0 6px;border:1px solid var(--ln2);border-radius:2px;color:var(--dim);letter-spacing:.06em}
+.camstat{display:flex;align-items:center;gap:7px;height:22px;padding:0 9px;border:1px solid rgba(74,222,128,.45);background:rgba(74,222,128,.08);border-radius:2px;font-size:11.5px}
+.gdot{width:7px;height:7px;border-radius:50%;background:#4ade80;box-shadow:0 0 6px #4ade80}
+.winbtn{width:44px;height:32px;display:flex;align-items:center;justify-content:center;color:var(--dim)}
+
+/* panels */
+.panel{background:var(--p)}
+.ph{height:28px;display:flex;align-items:center;gap:6px;padding:0 10px;font:600 10.5px/1 "Segoe UI";letter-spacing:.12em;text-transform:uppercase;color:var(--dim);border-bottom:1px solid var(--ln);position:relative}
+.ph .act{color:var(--dim2);letter-spacing:0;font-size:13px}
+.btn{display:inline-flex;align-items:center;gap:5px;height:22px;padding:0 8px;border:1px solid var(--ln2);border-radius:2px;background:#111116;color:var(--tx);font-size:11px;white-space:nowrap}
+.seg{display:inline-flex;border:1px solid var(--ln2);border-radius:2px;overflow:hidden;height:22px}
+.seg span{padding:0 8px;line-height:20px;font-size:11px;color:var(--dim);border-right:1px solid var(--ln2);white-space:nowrap}
+.seg span:last-child{border-right:0}
+.seg span.on{background:#f5f5f7;color:#000;font-weight:600}
+.tog{width:24px;height:12px;border-radius:2px;background:#26262e;position:relative;flex:none}
+.tog::after{content:"";position:absolute;left:2px;top:2px;width:8px;height:8px;border-radius:1px;background:#777}
+.tog.on{background:var(--c,#fff)}
+.tog.on::after{left:14px;background:#000}
+.slider{position:relative;height:4px;background:#24242c;border-radius:1px;flex:1}
+.slider i{position:absolute;left:0;top:0;bottom:0;background:var(--c,#fff);border-radius:1px}
+.slider b{position:absolute;top:-4px;width:4px;height:12px;background:#fff;border-radius:1px;box-shadow:0 0 0 1px #000}
+
+/* library tab */
+.libtab{left:0;top:32px;width:22px;height:658px;background:#060608;border-right:1px solid var(--ln);display:flex;flex-direction:column;align-items:center;padding-top:30px;gap:12px}
+.libtab .vt{writing-mode:vertical-rl;transform:rotate(180deg);font:600 10.5px "Segoe UI";letter-spacing:.2em;color:var(--tx);text-transform:uppercase;padding:10px 0;border-left:2px solid var(--ye)}
+.libtab .vs{writing-mode:vertical-rl;transform:rotate(180deg);font:10px var(--mono);color:var(--dim2);letter-spacing:.04em}
+
+/* left column */
+.left{left:22px;top:32px;width:240px;height:658px;border-right:1px solid var(--ln)}
+.layer{height:50px;display:flex;align-items:center;gap:7px;padding:0 8px 0 6px;border-bottom:1px solid var(--ln);position:relative}
+.layer.active{background:linear-gradient(90deg,rgba(232,121,249,.14),rgba(232,121,249,.02))}
+.layer::before{content:"";position:absolute;left:0;top:0;bottom:0;width:3px;background:var(--c)}
+.layer .lthumb{width:42px;height:28px;border:1px solid var(--c);border-radius:2px;overflow:hidden;flex:none;background:#222}
+.layer .lthumb svg{width:100%;height:100%;display:block}
+.layer .lt{flex:1;min-width:0}
+.layer .ln{font-size:12px;font-weight:600;white-space:nowrap}
+.layer .ls{display:flex;align-items:center;gap:6px;margin-top:3px}
+.reg{font:600 9.5px/14px var(--mono);padding:0 4px;border-radius:2px;color:#000;background:var(--c);white-space:nowrap}
+.reg.o{background:transparent;color:var(--c);border:1px solid var(--c);line-height:12px}
+.cnt{font:10px var(--mono);color:var(--dim)}
+.recchip{font:700 9px/13px var(--mono);color:var(--rec);border:1px solid rgba(255,59,71,.6);padding:0 3px;border-radius:2px;margin-left:4px}
+.eye{color:var(--tx)} .eye.off{color:var(--dim2)}
+.addrow{height:30px;display:flex;align-items:center;gap:6px;padding:0 10px;color:var(--dim);font-size:11px;border-bottom:1px solid var(--ln)}
+.sline{white-space:nowrap;display:flex;align-items:center;gap:8px;padding:7px 10px;border-bottom:1px solid var(--ln);background:#121218;box-shadow:inset 2px 0 0 #fff}
+.prop{display:flex;align-items:center;gap:8px;padding:0 10px;height:26px;font-size:11px;color:var(--dim)}
+.prop .k{width:62px;flex:none}
+.num{font:11px var(--mono);color:var(--tx);background:#141419;border:1px solid var(--ln2);border-radius:2px;padding:1px 6px}
+.dash{margin:6px 10px;height:24px;border:1px dashed var(--ln2);border-radius:2px;display:flex;align-items:center;justify-content:center;color:var(--dim);font-size:11px}
+
+/* center */
+.center{left:262px;top:32px;width:1078px;height:658px;background:#000}
+.viewer{position:absolute;top:8px;width:527px;height:405px;background:var(--p);border:1px solid var(--ln)}
+.vh{height:26px;display:flex;align-items:center;gap:8px;padding:0 6px 0 6px;border-bottom:1px solid var(--ln);font-size:11px}
+.pill{font:700 10px/16px var(--mono);padding:0 6px;border-radius:2px;letter-spacing:.08em}
+.vsvg{display:block;width:525px;height:350px;background:#000}
+.vf{height:27px;display:flex;align-items:center;gap:12px;padding:0 8px;border-top:1px solid var(--ln);font:10.5px var(--mono);color:var(--dim)}
+.vf b{color:var(--tx);font-weight:400}
+.ctl *{white-space:nowrap}
+.ctl{position:absolute;left:8px;top:421px;width:1062px;height:46px;background:var(--p);border:1px solid var(--ln);display:flex;align-items:center;gap:12px;padding:0 10px}
+.capture{display:flex;align-items:center;gap:9px;height:32px;padding:0 12px 0 6px;background:#16080a;border:1px solid var(--rec);border-radius:2px;font-weight:700;letter-spacing:.1em;font-size:11.5px}
+.capture .dot{width:22px;height:22px;border-radius:50%;border:2px solid #fff;background:var(--rec);box-shadow:0 0 10px rgba(255,59,71,.7)}
+.kbd{font:600 9px/14px var(--mono);padding:0 4px;border:1px solid var(--ln2);border-bottom-width:2px;border-radius:2px;color:var(--dim)}
+.lab{font:600 9.5px "Segoe UI";letter-spacing:.14em;color:var(--dim2);text-transform:uppercase}
+.vsep{width:1px;height:26px;background:var(--ln2)}
+.chip{display:inline-flex;align-items:center;gap:6px;height:24px;padding:0 9px;border:1px solid var(--ln2);border-radius:2px;background:#0f0f13;font-size:11px;white-space:nowrap}
+.gchip{display:inline-flex;align-items:center;gap:5px;height:22px;padding:0 7px;border:1px solid var(--ln2);border-radius:2px;font-size:11px;color:var(--dim)}
+.gchip.on{color:var(--tx);border-color:#5a5a66;background:#17171d}
+.gchip.on::before{content:"";width:6px;height:6px;background:var(--c,#fff);border-radius:1px}
+.pairs{position:absolute;left:8px;top:475px;width:1062px;height:175px;background:var(--p);border:1px solid var(--ln)}
+.pairs .hdr{height:22px;display:flex;align-items:center;gap:12px;padding:0 10px;border-bottom:1px solid var(--ln);font-size:10.5px;color:var(--dim)}
+.pthumb{position:absolute;width:88px;height:58px;border-radius:2px;overflow:hidden;background:#111}
+.pthumb svg{width:100%;height:100%;display:block}
+.pempty{position:absolute;width:88px;height:58px;border:1px dashed #33333d;border-radius:2px;display:flex;align-items:center;justify-content:center;color:#44444f;font:10px var(--mono)}
+
+/* right */
+.right{left:1340px;top:32px;width:260px;height:658px;border-left:1px solid var(--ln)}
+.tabs{height:30px;display:flex;border-bottom:1px solid var(--ln);background:#060608}
+.tabs span{padding:0 12px;line-height:29px;font-size:11.5px;color:var(--dim);border-right:1px solid var(--ln)}
+.tabs span.on{color:var(--tx);background:var(--p);box-shadow:inset 0 2px 0 #fff;font-weight:600}
+.sec{border-bottom:1px solid var(--ln);position:relative}
+.sh{height:24px;display:flex;align-items:center;gap:6px;padding:0 10px;font:600 10px "Segoe UI";letter-spacing:.14em;text-transform:uppercase;color:var(--dim)}
+.dd{display:flex;align-items:center;gap:7px;height:26px;padding:0 8px;border:1px solid #3a3a46;border-radius:2px;background:#121217;font-size:12px}
+.swc{width:10px;height:10px;border-radius:1px;flex:none}
+.g2{display:grid;grid-template-columns:1fr 1fr;gap:4px;padding:0 10px}
+.cv{height:38px;border:1px solid var(--ln2);border-radius:2px;background:#0f0f13;padding:4px 7px;position:relative}
+.cv .k{font:600 8.5px "Segoe UI";letter-spacing:.14em;color:var(--dim2);text-transform:uppercase}
+.cv .v{font:600 15px/18px var(--mono);color:#fff}
+.cv .v small{font-size:10px;color:var(--dim);font-weight:400}
+.cv .ar{position:absolute;right:6px;top:13px;font:12px var(--mono);color:var(--dim2);letter-spacing:4px}
+.nud{display:flex;gap:3px;padding:0 10px}
+.nud span{flex:1;height:24px;border:1px solid var(--ln2);border-radius:2px;background:#0f0f13;font:11px/22px var(--mono);text-align:center;color:var(--tx)}
+.nud span.mid{flex:none;width:38px;color:var(--dim2);border-style:dashed;font-size:9.5px}
+.fp{display:inline-flex;align-items:center;gap:5px;height:22px;padding:0 8px;border:1px solid var(--ln2);border-radius:2px;font-size:11px}
+.fp.on{border-color:#fff;background:#1a1a20}
+
+/* timeline */
+.tl{left:0;top:690px;width:1600px;height:310px;background:var(--p);border-top:1px solid #2a2a33}
+.tlh{height:30px;display:flex;align-items:center;gap:10px;padding:0 10px;border-bottom:1px solid var(--ln);background:#060608;position:relative}
+.stab{height:22px;padding:0 9px;display:inline-flex;align-items:center;gap:6px;border:1px solid var(--ln2);border-radius:2px;font-size:11px;color:var(--dim)}
+.stab.on{color:#000;background:#fff;border-color:#fff;font-weight:600}
+.counter{font:600 13px var(--mono);color:#fff;letter-spacing:.02em}
+.lanehdr{white-space:nowrap;position:absolute;left:0;width:160px;border-right:1px solid var(--ln2);border-bottom:1px solid var(--ln);display:flex;align-items:center;gap:6px;padding:0 8px;background:#08080a}
+.lanehdr .nm{font-size:11.5px;font-weight:600}
+.lanehdr .sub{font:9.5px var(--mono);color:var(--dim2)}
+.lane{position:absolute;left:160px;width:1440px;border-bottom:1px solid var(--ln);overflow:hidden}
+.cell{position:absolute;top:15px;height:26px;border:1px solid var(--c);border-radius:2px;overflow:hidden;background:#111}
+.cell svg{width:100%;height:100%;display:block}
+.cell.on{outline:1.5px solid #fff;outline-offset:1px;box-shadow:0 0 8px rgba(255,255,255,.45)}
+.pbar{position:absolute;top:3px;height:10px;border-radius:1px;font:600 7.5px/10px "Segoe UI";color:#000;padding-left:4px;white-space:nowrap;overflow:hidden;letter-spacing:.02em}
+.fno{position:absolute;top:43px;font:8.5px var(--mono);color:var(--dim2)}
+.oeye{position:absolute;top:42px;width:13px;height:10px;border-radius:2px;display:flex;align-items:center;justify-content:center}
+.oeye.on{background:#fff;color:#000}
+.oeye.off{color:#3a3a44}
+.x2{position:absolute;top:17px;font:700 9px/12px var(--mono);background:#000;color:#fff;padding:0 3px;border-radius:2px;border:1px solid var(--c)}
+.pend{position:absolute;top:15px;height:26px;border:1.5px dashed var(--mg);border-radius:2px;display:flex;align-items:center;justify-content:center;gap:3px;font:700 8.5px var(--mono);color:var(--mg);background:rgba(232,121,249,.08)}
+.slot{position:absolute;top:15px;height:26px;border:1px dashed #23232b;border-radius:2px}
+.marker{position:absolute;width:0;border-left:1.5px solid var(--c)}
+.mflag{position:absolute;font:700 9px/13px var(--mono);color:#000;background:var(--c);padding:0 4px;border-radius:0 2px 2px 0;white-space:nowrap}
+</style>
+</head>
+<body>
+
+<!-- ===== shared SVG defs ===== -->
+<svg width="0" height="0" style="position:absolute">
+  <defs>
+    <linearGradient id="wallG" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2c2a33"/><stop offset="1" stop-color="#4b4140"/></linearGradient>
+    <radialGradient id="glowG" cx="0.89" cy="0.28" r="0.62"><stop offset="0" stop-color="rgba(255,200,125,.55)"/><stop offset=".5" stop-color="rgba(255,190,120,.16)"/><stop offset="1" stop-color="rgba(255,190,120,0)"/></radialGradient>
+    <linearGradient id="floorG" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#6a4529"/><stop offset="1" stop-color="#2b1a10"/></linearGradient>
+    <radialGradient id="rugG" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#6d3036"/><stop offset="1" stop-color="#4a1f25"/></radialGradient>
+    <g id="set">
+      <rect width="300" height="130" fill="url(#wallG)"/>
+      <rect width="300" height="130" fill="url(#glowG)"/>
+      <!-- picture frame -->
+      <rect x="34" y="30" width="54" height="38" fill="#1b1816" stroke="#9a7848" stroke-width="2.5"/>
+      <rect x="38" y="34" width="46" height="30" fill="#3d6470"/>
+      <polygon points="38,64 51,47 60,56 70,43 84,64" fill="#284650"/>
+      <circle cx="76" cy="40" r="3" fill="#ecc57c" opacity=".85"/>
+      <!-- shelf -->
+      <rect x="120" y="52" width="40" height="3" fill="#2a2120"/>
+      <rect x="124" y="42" width="5" height="10" fill="#4f6d8a"/><rect x="130" y="44" width="4" height="8" fill="#8a4f4f"/><rect x="135" y="40" width="5" height="12" fill="#c3a56a"/>
+      <circle cx="152" cy="48" r="4" fill="#5d7a52"/>
+      <!-- baseboard & floor -->
+      <rect x="0" y="126" width="300" height="5" fill="#211b1a"/>
+      <rect x="0" y="131" width="300" height="69" fill="url(#floorG)"/>
+      <path d="M0 143H300M0 159H300M0 179H300" stroke="rgba(255,220,180,.08)" stroke-width=".8"/>
+      <path d="M40 131V143M120 131V143M210 131V143M285 131V143M80 143V159M170 143V159M255 143V159M25 159V179M140 159V179M235 159V179M70 179V200M190 179V200" stroke="rgba(0,0,0,.28)" stroke-width=".8"/>
+      <!-- rug -->
+      <ellipse cx="150" cy="168" rx="108" ry="17" fill="url(#rugG)"/>
+      <ellipse cx="150" cy="168" rx="98" ry="13" fill="none" stroke="#c99a5b" stroke-width=".7" opacity=".4"/>
+      <!-- plant -->
+      <ellipse cx="18" cy="122" rx="5" ry="12" fill="#3f6b3a" transform="rotate(-25 18 134)"/>
+      <ellipse cx="25" cy="118" rx="5" ry="15" fill="#4c7d43"/>
+      <ellipse cx="32" cy="122" rx="5" ry="12" fill="#37603a" transform="rotate(25 32 134)"/>
+      <path d="M13 134L37 134L34 153L16 153Z" fill="#8d4a32"/>
+      <!-- lamp -->
+      <polygon points="246,64 290,64 312,152 224,152" fill="rgba(255,225,160,.07)"/>
+      <ellipse cx="268" cy="152" rx="12" ry="3" fill="#15110f"/>
+      <rect x="266.8" y="62" width="2.4" height="90" fill="#2a2420"/>
+      <path d="M251 40L285 40L292 64L244 64Z" fill="#f3d49a"/>
+      <ellipse cx="268" cy="64" rx="24" ry="2.6" fill="#fff3cf"/>
+    </g>
+    <g id="cat">
+      <path d="M-12,-9 C-27,-9 -31,-30 -22,-45" fill="none" style="stroke:var(--cb,#d9783b)" stroke-width="5" stroke-linecap="round"/>
+      <ellipse cx="0" cy="-18" rx="15" ry="17" style="fill:var(--cb,#d9783b)"/>
+      <ellipse cx="4" cy="-14" rx="8" ry="10" style="fill:var(--cs,#bb5d29)"/>
+      <ellipse cx="-7" cy="-2" rx="6" ry="3" style="fill:var(--cb,#d9783b)"/>
+      <ellipse cx="7" cy="-2" rx="6" ry="3" style="fill:var(--cb,#d9783b)"/>
+      <ellipse cx="9" cy="-22" rx="3.5" ry="7" transform="rotate(-20 9 -22)" style="fill:var(--cs,#bb5d29)"/>
+      <path d="M-3,-47 L-2,-60 L5,-51 Z" style="fill:var(--cb,#d9783b)"/>
+      <path d="M8,-51 L15,-60 L16,-46 Z" style="fill:var(--cb,#d9783b)"/>
+      <circle cx="6" cy="-40" r="12" style="fill:var(--cb,#d9783b)"/>
+      <ellipse cx="11" cy="-36" rx="5.5" ry="3.8" style="fill:var(--cm,#f1c49c)"/>
+      <circle cx="4" cy="-42" r="1.7" style="fill:var(--ce,#1a100c)"/>
+      <circle cx="12" cy="-42" r="1.7" style="fill:var(--ce,#1a100c)"/>
+      <circle cx="14" cy="-37.5" r="1.1" style="fill:var(--ce,#1a100c)"/>
+    </g>
+    <symbol id="i-eye" viewBox="0 0 16 16"><path d="M1 8s2.6-4.8 7-4.8S15 8 15 8s-2.6 4.8-7 4.8S1 8 1 8z" fill="none" stroke="currentColor" stroke-width="1.5"/><circle cx="8" cy="8" r="2.3" fill="currentColor"/></symbol>
+    <symbol id="i-eyeoff" viewBox="0 0 16 16"><path d="M1 8s2.6-4.8 7-4.8S15 8 15 8s-2.6 4.8-7 4.8S1 8 1 8z" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M2 14L14 2" stroke="currentColor" stroke-width="1.5"/></symbol>
+    <symbol id="i-lock" viewBox="0 0 16 16"><rect x="3" y="7" width="10" height="7" rx="1" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M5 7V5a3 3 0 016 0v2" fill="none" stroke="currentColor" stroke-width="1.4"/></symbol>
+    <symbol id="i-ghost" viewBox="0 0 16 16"><path d="M3 14V7a5 5 0 0110 0v7l-2-1.5L9.5 14 8 12.5 6.5 14 5 12.5z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/><circle cx="6.3" cy="7.5" r="1" fill="currentColor"/><circle cx="9.7" cy="7.5" r="1" fill="currentColor"/></symbol>
+    <symbol id="i-cam" viewBox="0 0 16 16"><path d="M2 5h3l1.3-2h3.4L11 5h3v8H2z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/><circle cx="8" cy="9" r="2.4" fill="none" stroke="currentColor" stroke-width="1.4"/></symbol>
+  </defs>
+</svg>
+
+<!-- ===== TITLE BAR ===== -->
+<div class="abs titlebar">
+  <div class="logo">
+    <svg width="18" height="18" viewBox="0 0 18 18"><path d="M9 1A8 8 0 0 0 9 17Z" fill="#22d3ee"/><path d="M9 1A8 8 0 0 1 9 17Z" fill="#e879f9"/><path d="M4 4L5 1.5 7 3.5M14 4L13 1.5 11 3.5" stroke="#000" stroke-width="1.2" fill="none"/><path d="M10.6 1 7.4 17" stroke="#000" stroke-width="1.3"/></svg>
+    Mrow Animate
+  </div>
+  <div class="menu"><span>File</span><span>Edit</span><span>Capture</span><span>Shot</span><span>Track</span><span>View</span><span>Window</span><span>Help</span></div>
+  <div class="crumb"><span class="dim">Mrow — Episode 1</span><span class="dim2">/</span><b>Shot 3</b><span class="tag">SPLIT-SHOT WORKSPACE</span></div>
+  <div class="sp"></div>
+  <div class="camstat" style="position:relative"><span class="gdot"></span><span>Canon EOS · USB · Live</span><span class="mono dim2" style="font-size:10px">R6 · 82%</span>
+    <span class="badge" style="left:-24px;top:2px">17</span></div>
+  <span class="tag" style="margin-left:4px">24 fps</span>
+  <div style="display:flex;margin-left:6px"><div class="winbtn">—</div><div class="winbtn">▢</div><div class="winbtn">✕</div></div>
+</div>
+
+<!-- ===== LIBRARY (collapsed tab) ===== -->
+<div class="abs libtab">
+  <span class="badge" style="left:2px;top:6px">1</span>
+  <span style="color:var(--dim);font-size:10px">▸</span>
+  <div class="vt">Library</div>
+  <div class="vs">SB · T1 · T2 · All</div>
+  <div class="vs">214 fr</div>
+  <div style="display:flex;flex-direction:column;gap:3px;margin-top:6px">
+    <i style="width:4px;height:4px;background:#22d3ee;display:block"></i><i style="width:4px;height:4px;background:#e879f9;display:block"></i><i style="width:4px;height:4px;background:#facc15;display:block"></i>
+  </div>
+</div>
+
+<!-- ===== LEFT: LAYERS + SPLIT LINES ===== -->
+<div class="abs panel left">
+  <div class="ph">Shot 3 · Layers<span class="sp"></span><span class="act">＋</span><span class="act">⋯</span>
+    <span class="badge" style="right:44px;top:5px">2</span></div>
+
+  <div class="layer active" style="--c:var(--mg)">
+    <svg class="ic eye"><use href="#i-eye"/></svg>
+    <div class="lthumb" data-scene="t2:47"></div>
+    <div class="lt"><div class="ln">Track 2 <span class="dim" style="font-weight:400">· Mrow dup</span><span class="recchip">REC</span></div>
+      <div class="ls"><span class="reg">Region B ←</span><span class="sp"></span><span class="cnt">47 fr</span></div></div>
+  </div>
+  <div class="layer" style="--c:var(--cy)">
+    <svg class="ic eye"><use href="#i-eye"/></svg>
+    <div class="lthumb" data-scene="t1:48"></div>
+    <div class="lt"><div class="ln">Track 1 <span class="dim" style="font-weight:400">· Mrow main</span></div>
+      <div class="ls"><span class="reg">Region A →</span><span class="sp"></span><span class="cnt">48 fr</span></div></div>
+  </div>
+  <div class="layer" style="--c:#8b8b96">
+    <svg class="ic eye"><use href="#i-eye"/></svg>
+    <div class="lthumb" data-scene="plate"></div>
+    <div class="lt"><div class="ln">Clean plate</div>
+      <div class="ls"><span class="reg o">Seam fill</span><span class="sp"></span><span class="cnt">1 fr</span></div></div>
+  </div>
+  <div class="layer" style="--c:var(--ye)">
+    <svg class="ic eye off"><use href="#i-eyeoff"/></svg>
+    <div class="lthumb" data-scene="sb" style="filter:grayscale(1) contrast(1.3) brightness(1.25)"></div>
+    <div class="lt"><div class="ln">Storyboard</div>
+      <div class="ls"><span class="reg o">Overlay 30%</span><span class="sp"></span><span class="cnt">5 pins</span></div></div>
+  </div>
+  <div class="addrow"><span>＋ Add track</span><span class="sp"></span><span class="btn" style="height:20px">Duplicate actor ▾</span></div>
+
+  <div class="ph" style="margin-top:6px;border-top:1px solid var(--ln)">Split lines<span class="sp"></span><span class="act">＋</span>
+    <span class="badge" style="right:30px;top:5px">3</span></div>
+  <div class="sline">
+    <svg width="48" height="32" viewBox="0 0 300 200" style="border:1px solid #3a3a44;border-radius:2px;flex:none">
+      <polygon points="0,0 175,0 110,200 0,200" fill="#22d3ee" opacity=".35"/><polygon points="175,0 300,0 300,200 110,200" fill="#e879f9" opacity=".35"/>
+      <line x1="175" y1="0" x2="110" y2="200" stroke="#fff" stroke-width="10"/></svg>
+    <div style="flex:1"><div style="font-weight:600">Line 1</div><div class="mono dim" style="font-size:10.5px">72° · feather 12px</div></div>
+    <span class="mono" style="font-size:10px"><span style="color:var(--cy)">A</span><span class="dim2"> │ </span><span style="color:var(--mg)">B</span></span>
+  </div>
+  <div class="prop"><span class="k">Angle</span><span class="num">72.0°</span><span class="dim2 mono" style="font-size:10px">‹ ›</span><span class="sp"></span><span class="dim2" style="font-size:10px">Shift = 15°</span></div>
+  <div class="prop"><span class="k">Feather</span><div class="slider" style="--c:#fff"><i style="width:30%"></i><b style="left:30%"></b></div><span class="num">12 px</span></div>
+  <div class="prop"><span class="k">Position</span><span class="num">X 47.5%</span><span class="num">Y 50%</span></div>
+  <div class="prop"><span class="k">Seam</span><div class="dd" style="height:22px;flex:1;font-size:11px">Soft · luma match<span class="sp"></span>▾</div></div>
+  <div class="dash">＋ Add split line <span class="kbd" style="margin-left:6px">L</span></div>
+
+  <div class="ph" style="border-top:1px solid var(--ln)">Region map</div>
+  <div style="padding:8px 10px;display:flex;gap:10px;align-items:center">
+    <svg width="96" height="64" viewBox="0 0 300 200" style="border:1px solid #3a3a44;border-radius:2px;flex:none">
+      <rect width="300" height="200" fill="#111"/>
+      <polygon points="0,0 175,0 110,200 0,200" fill="#22d3ee" opacity=".28"/><polygon points="175,0 300,0 300,200 110,200" fill="#e879f9" opacity=".28"/>
+      <line x1="175" y1="0" x2="110" y2="200" stroke="#fff" stroke-width="5"/>
+      <text x="45" y="115" font-size="56" font-weight="700" fill="#22d3ee" font-family="Segoe UI">A</text>
+      <text x="200" y="115" font-size="56" font-weight="700" fill="#e879f9" font-family="Segoe UI">B</text></svg>
+    <div style="font-size:11px;line-height:1.7">
+      <div><span style="color:var(--cy);font-weight:700">A</span> → Track 1</div>
+      <div><span style="color:var(--mg);font-weight:700">B</span> → Track 2</div>
+      <div class="dim2 mono" style="font-size:10px">overlap: 0 px</div>
+    </div>
+  </div>
+</div>
+
+<!-- ===== CENTER ===== -->
+<div class="abs center">
+
+  <!-- LIVE viewer -->
+  <div class="viewer" style="left:8px">
+    <span class="badge" style="left:8px;top:352px">4</span>
+    <div class="vh">
+      <span class="pill" style="background:var(--rec);color:#fff">● LIVE</span>
+      <span class="mono dim" style="font-size:10.5px">ISO 100 · f/8 · 1/10 · 5200K</span>
+      <span class="sp"></span>
+      <span class="mono" style="font-size:10px;color:var(--mg)">◉ shooting T2</span>
+      <div class="seg"><span class="on">Fit</span><span>5×</span><span>10×</span></div>
+    </div>
+    <svg class="vsvg" viewBox="0 0 300 200">
+      <use href="#set"/>
+      <!-- regions -->
+      <polygon points="0,0 175,0 110,200 0,200" fill="#000" opacity=".42"/>
+      <polygon points="0,0 175,0 110,200 0,200" fill="#22d3ee" opacity=".08"/>
+      <polygon points="175,0 300,0 300,200 110,200" fill="#e879f9" opacity=".07"/>
+      <!-- onion: Track 1 (cyan) -->
+      <use href="#cat" transform="translate(79.4,147.1) scale(1.1)" style="--cb:#22d3ee;--cs:#22d3ee;--cm:#22d3ee;--ce:transparent" opacity=".22"/>
+      <use href="#cat" transform="translate(80.6,150.1) scale(1.1)" style="--cb:#22d3ee;--cs:#0e9fb5;--cm:#7be8f7;--ce:#06343b" opacity=".5"/>
+      <!-- onion: Track 2 (magenta) -->
+      <use href="#cat" transform="translate(236,160) scale(-1.1,1.1)" style="--cb:#e879f9;--cs:#e879f9;--cm:#e879f9;--ce:transparent" opacity=".16"/>
+      <use href="#cat" transform="translate(230.5,160) scale(-1.1,1.1)" style="--cb:#e879f9;--cs:#e879f9;--cm:#e879f9;--ce:transparent" opacity=".24"/>
+      <use href="#cat" transform="translate(225,160) scale(-1.1,1.1)" style="--cb:#e879f9;--cs:#c04fd0;--cm:#f5c6fb;--ce:transparent" opacity=".36"/>
+      <!-- live actor -->
+      <ellipse cx="219" cy="161" rx="18" ry="3.6" fill="rgba(0,0,0,.5)"/>
+      <use href="#cat" transform="translate(219,160) scale(-1.1,1.1)"/>
+      <!-- peaking -->
+      <circle cx="212.4" cy="116" r="13.3" fill="none" stroke="#ff4d6d" stroke-width="1" stroke-dasharray="7 5" vector-effect="non-scaling-stroke" opacity=".95"/>
+      <path d="M222.3 108.3L221.2 94L213.5 103.9M210.2 103.9L202.5 94L201.4 109.4" fill="none" stroke="#ff4d6d" stroke-width="1" stroke-dasharray="4 2" vector-effect="non-scaling-stroke" opacity=".9"/>
+      <!-- focus point -->
+      <g stroke="#fff" stroke-width="1.2" fill="none" vector-effect="non-scaling-stroke">
+        <path d="M199 104v-4h4M222 100h4v4M226 124v4h-4M203 128h-4v-4" vector-effect="non-scaling-stroke"/>
+      </g>
+      <text x="199" y="97.5" font-size="5" fill="#fff" font-family="Cascadia Mono,Consolas,monospace">FACE</text>
+      <!-- thirds -->
+      <path d="M100 0V200M200 0V200M0 66.7H300M0 133.3H300" stroke="rgba(255,255,255,.2)" stroke-width="1" vector-effect="non-scaling-stroke"/>
+      <!-- feather band -->
+      <polygon points="170.8,0 179.2,0 114.2,200 105.8,200" fill="#fff" opacity=".05"/>
+      <path d="M170.8 0 L105.8 200 M179.2 0 L114.2 200" stroke="rgba(255,255,255,.55)" stroke-width="1" stroke-dasharray="3 3" vector-effect="non-scaling-stroke"/>
+      <!-- split line -->
+      <line x1="175" y1="0" x2="110" y2="200" stroke="#000" stroke-width="3.5" opacity=".6" vector-effect="non-scaling-stroke"/>
+      <line x1="175" y1="0" x2="110" y2="200" stroke="#fff" stroke-width="1.6" vector-effect="non-scaling-stroke"/>
+      <!-- handles -->
+      <circle cx="172.4" cy="8" r="4" fill="#000" stroke="#fff" stroke-width="1.5" vector-effect="non-scaling-stroke"/><circle cx="172.4" cy="8" r="1.5" fill="#fff"/>
+      <circle cx="112.6" cy="192" r="4" fill="#000" stroke="#fff" stroke-width="1.5" vector-effect="non-scaling-stroke"/><circle cx="112.6" cy="192" r="1.5" fill="#fff"/>
+      <!-- angle arc at bottom handle -->
+      <path d="M128 192 A15.4 15.4 0 0 0 117.4 177.4" fill="none" stroke="#facc15" stroke-width="1" vector-effect="non-scaling-stroke"/>
+      <line x1="112.6" y1="192" x2="132" y2="192" stroke="#facc15" stroke-width=".8" stroke-dasharray="2 2" vector-effect="non-scaling-stroke"/>
+      <!-- angle readout -->
+      <g transform="translate(179,4)"><rect width="27" height="10" rx="1" fill="#000" stroke="#fff" stroke-width=".6"/><text x="3.5" y="7.3" font-size="6.4" font-weight="700" fill="#fff" font-family="Cascadia Mono,Consolas,monospace">∠72°</text></g>
+      <!-- feather handle -->
+      <rect x="140.8" y="96.5" width="5" height="5" fill="#000" stroke="#fff" stroke-width="1.2" vector-effect="non-scaling-stroke" transform="rotate(45 143.3 99)"/>
+      <g transform="translate(149,95)"><rect width="38" height="9" rx="1" fill="rgba(0,0,0,.75)"/><text x="3" y="6.5" font-size="5.4" fill="#fff" font-family="Cascadia Mono,Consolas,monospace">⟷ feather 12</text></g>
+      <g transform="translate(120,186)"><rect width="22" height="9" rx="1" fill="#fff"/><text x="3" y="6.6" font-size="5.4" font-weight="700" fill="#000" font-family="Cascadia Mono,Consolas,monospace">LINE 1</text></g>
+      <!-- region labels -->
+      <g transform="translate(5,5)"><rect width="62" height="13" rx="1" fill="rgba(0,0,0,.7)" stroke="#22d3ee" stroke-width=".7"/>
+        <text x="4" y="9.6" font-size="8" font-weight="700" fill="#22d3ee" font-family="Segoe UI,sans-serif">T1</text>
+        <text x="17" y="9" font-size="5.2" fill="#9eeaf5" font-family="Cascadia Mono,Consolas,monospace">REGION A·onion</text></g>
+      <g transform="translate(233,5)"><rect width="62" height="13" rx="1" fill="rgba(0,0,0,.7)" stroke="#e879f9" stroke-width=".7"/>
+        <text x="4" y="9.6" font-size="8" font-weight="700" fill="#e879f9" font-family="Segoe UI,sans-serif">T2</text>
+        <text x="17" y="9" font-size="5.2" fill="#f5c6fb" font-family="Cascadia Mono,Consolas,monospace">REGION B ● REC</text></g>
+    </svg>
+    <span class="badge" style="left:222px;top:190px">5</span>
+    <div class="vf">
+      <svg width="64" height="16" viewBox="0 0 64 16"><path d="M0 16 C8 15 12 6 20 8 S30 2 36 7 S48 13 54 4 L64 16Z" fill="rgba(255,255,255,.35)"/></svg>
+      <span>Peaking <b style="color:#ff4d6d">●</b></span><span>Focus <b>Face</b></span><span>Grid <b>⅓</b></span>
+      <span class="sp"></span>
+      <span>Onion <b style="color:var(--cy)">T1×2</b> <b style="color:var(--mg)">T2×3</b> <b>Tint</b></span>
+    </div>
+  </div>
+
+  <!-- COMPOSITE viewer -->
+  <div class="viewer" style="left:543px">
+    <span class="badge" style="right:8px;top:34px">6</span>
+    <div class="vh">
+      <span class="pill" style="background:#fff;color:#000">◩ COMPOSITE</span>
+      <span class="mono dim" style="font-size:10.5px">F48 = <span style="color:var(--cy)">T1·F48</span> + <span style="color:var(--mg)">T2·F47</span></span>
+      <span class="sp"></span>
+      <div class="seg"><span class="on">Stitched</span><span>A/B wipe</span><span>Seam</span></div>
+      <span class="dim" style="font-size:13px;padding:0 2px">⤢</span>
+    </div>
+    <svg class="vsvg" viewBox="0 0 300 200">
+      <use href="#set"/>
+      <ellipse cx="80.6" cy="161" rx="13" ry="2.6" fill="rgba(0,0,0,.32)"/>
+      <use href="#cat" transform="translate(80.6,150.1) scale(1.1)"/>
+      <ellipse cx="225" cy="161" rx="18" ry="3.6" fill="rgba(0,0,0,.5)"/>
+      <use href="#cat" transform="translate(225,160) scale(-1.1,1.1)"/>
+      <line x1="175" y1="0" x2="110" y2="200" stroke="rgba(255,255,255,.22)" stroke-width="1" stroke-dasharray="2 4" vector-effect="non-scaling-stroke"/>
+      <rect x="15" y="10" width="270" height="180" fill="none" stroke="rgba(255,255,255,.14)" stroke-width="1" stroke-dasharray="4 3" vector-effect="non-scaling-stroke"/>
+      <g transform="translate(5,187)"><rect width="34" height="9" rx="1" fill="rgba(0,0,0,.75)" stroke="#22d3ee" stroke-width=".6"/><text x="3" y="6.6" font-size="5.4" font-weight="700" fill="#22d3ee" font-family="Cascadia Mono,Consolas,monospace">T1 · F48</text></g>
+      <g transform="translate(219,187)"><rect width="76" height="9" rx="1" fill="rgba(0,0,0,.75)" stroke="#e879f9" stroke-width=".6"/><text x="3" y="6.6" font-size="5.4" font-weight="700" fill="#e879f9" font-family="Cascadia Mono,Consolas,monospace">T2 · F47 · F48 pending</text></g>
+      <g transform="translate(5,5)"><rect width="44" height="9" rx="1" fill="rgba(0,0,0,.6)"/><text x="3" y="6.6" font-size="5.4" fill="#ddd" font-family="Cascadia Mono,Consolas,monospace">TITLE SAFE</text></g>
+    </svg>
+    <div class="vf">
+      <span>Seam <b>Line 1 · 72° · 12px</b></span><span>Δ exp <b style="color:var(--li)">0.0 EV</b></span>
+      <span class="sp"></span><span>6000×4000 RAW → <b>1920×1080</b></span>
+    </div>
+  </div>
+
+  <!-- control bar -->
+  <div class="ctl">
+    <span class="badge" style="left:-6px;top:-8px">7</span>
+    <div class="capture"><span class="dot"></span>CAPTURE<span class="kbd">SPACE</span></div>
+    <div class="vsep"></div>
+    <span class="lab">Shooting</span>
+    <div class="seg" style="height:24px"><span style="line-height:22px;color:var(--cy)">T1</span><span style="line-height:22px;background:var(--mg);color:#000;font-weight:700">T2 ●</span></div>
+    <div class="row" style="font-size:11px"><span class="tog on" style="--c:#fff"></span><span>auto-alternate <span style="color:var(--cy)">T1</span>/<span style="color:var(--mg)">T2</span></span></div>
+    <div class="vsep"></div>
+    <div class="chip"><svg class="ic"><use href="#i-ghost"/></svg>Last 3 · Smart avg · <span class="mono">45%</span>
+      <span style="display:inline-flex;gap:2px"><i style="width:6px;height:6px;background:var(--cy)"></i><i style="width:6px;height:6px;background:var(--mg)"></i></span></div>
+    <div class="vsep"></div>
+    <span class="lab">Guides</span>
+    <span class="gchip on">Thirds</span><span class="gchip on" style="--c:#fff">Split</span><span class="gchip">Safe</span><span class="gchip on" style="--c:#ff4d6d">Peak</span>
+  </div>
+
+  <!-- frame pairs strip -->
+  <div class="pairs" id="pairs">
+    <span class="badge" style="left:-6px;top:-8px">8</span>
+    <div class="hdr">
+      <span class="lab" style="color:var(--dim)">Frame pairs</span><span class="dim2">near playhead</span>
+      <span class="sp"></span>
+      <span class="row"><i style="width:8px;height:8px;background:var(--cy)"></i>T1 captured</span>
+      <span class="row"><i style="width:8px;height:8px;background:var(--mg)"></i>T2 captured</span>
+      <span class="row"><i style="width:8px;height:8px;border:1px dashed var(--mg)"></i>pending</span>
+      <span class="mono dim2">order: T1 → T2 → advance</span>
+    </div>
+  </div>
+</div>
+
+<!-- ===== RIGHT: CAMERA / FOCUS / ONION ===== -->
+<div class="abs panel right">
+  <div class="tabs"><span class="on">Camera · Focus</span><span>Presets</span><span>Info</span></div>
+
+  <div class="sec" style="padding-bottom:8px">
+    <span class="badge" style="right:8px;top:3px">9</span>
+    <div class="sh">Camera</div>
+    <div style="display:flex;align-items:center;gap:8px;padding:0 10px 8px">
+      <svg class="ic" style="width:18px;height:18px"><use href="#i-cam"/></svg>
+      <div style="flex:1"><div style="font-weight:600">Canon EOS R6</div><div class="mono dim2" style="font-size:9.5px">USB · tethered → PC</div></div>
+      <span class="gdot"></span><span style="font-size:11px;color:#4ade80">Live</span>
+    </div>
+    <div style="padding:0 10px 8px;display:flex;gap:4px">
+      <div class="dd" style="flex:1"><i class="swc" style="background:var(--warm)"></i>Key Light Warm<span class="sp"></span><span class="dim">▾</span></div>
+      <span class="btn" style="height:26px">Save</span>
+    </div>
+    <div class="g2">
+      <div class="cv"><div class="k">ISO</div><div class="v">100</div><div class="ar">‹›</div></div>
+      <div class="cv"><div class="k">Aperture</div><div class="v">f/8</div><div class="ar">‹›</div></div>
+      <div class="cv"><div class="k">Shutter</div><div class="v">1/10<small> s</small></div><div class="ar">‹›</div></div>
+      <div class="cv"><div class="k">White bal.</div><div class="v">5200<small> K</small></div><div class="ar">‹›</div></div>
+      <div class="cv"><div class="k">Quality</div><div class="v">RAW</div><div class="ar">▾</div></div>
+      <div class="cv"><div class="k">Mode</div><div class="v">M<small> · AF off</small></div></div>
+    </div>
+    <div style="margin:6px 10px 0;height:34px;border:1px solid var(--ln2);border-radius:2px;background:#08080a;position:relative;overflow:hidden">
+      <svg width="238" height="34" viewBox="0 0 238 34" preserveAspectRatio="none" style="display:block">
+        <path d="M0 34 C18 33 30 18 50 20 S80 6 104 15 S140 27 162 10 S205 30 238 34Z" fill="rgba(255,90,90,.45)"/>
+        <path d="M0 34 C22 32 34 14 56 18 S88 4 110 13 S146 24 168 13 S205 28 238 34Z" fill="rgba(110,255,140,.38)"/>
+        <path d="M0 34 C14 30 28 22 46 22 S74 10 98 17 S134 30 156 18 S200 32 238 34Z" fill="rgba(110,160,255,.42)"/>
+      </svg>
+      <span class="mono dim2" style="position:absolute;right:4px;top:2px;font-size:9px">0.0 EV</span>
+    </div>
+    <div class="mono dim2" style="font-size:9.5px;padding:5px 10px 0">🔒 exposure locked across T1 / T2</div>
+  </div>
+
+  <div class="sec" style="padding-bottom:8px">
+    <span class="badge" style="right:8px;top:3px">10</span>
+    <div class="sh">Focus<span class="sp"></span></div>
+    <div style="display:flex;align-items:center;gap:6px;padding:0 10px 6px">
+      <span class="dim" style="font-size:11px;width:40px">Zoom</span>
+      <div class="seg"><span class="on">Fit</span><span>5×</span><span>10×</span></div>
+      <span class="sp"></span><span class="dim2 mono" style="font-size:9.5px">click = point</span>
+    </div>
+    <div class="nud"><span>&lt;&lt;&lt;</span><span>&lt;&lt;</span><span>&lt;</span><span class="mid">step</span><span>&gt;</span><span>&gt;&gt;</span><span>&gt;&gt;&gt;</span></div>
+    <div style="display:flex;align-items:center;gap:7px;padding:7px 10px 6px;font-size:11px">
+      <span class="tog on" style="--c:#ff4d6d"></span>Peaking<span class="sp"></span><span class="dim2 mono" style="font-size:9.5px">red · mid</span>
+    </div>
+    <div style="display:flex;gap:4px;padding:0 10px;flex-wrap:wrap">
+      <span class="fp on">◎ Face</span><span class="fp">◎ Background</span><span class="fp dim" style="padding:0 7px">＋</span>
+    </div>
+  </div>
+
+  <div class="sec" style="padding-bottom:8px;border-bottom:0">
+    <span class="badge" style="right:8px;top:3px">11</span>
+    <div class="sh">Onion skin</div>
+    <div style="display:flex;gap:4px;padding:0 10px 6px;align-items:center">
+      <div class="dd" style="height:22px;flex:1;font-size:11px">Last 3 frames<span class="sp"></span><span class="dim">▾</span></div>
+      <span class="gchip on" style="--c:var(--cy)">T1</span><span class="gchip on" style="--c:var(--mg)">T2</span>
+    </div>
+    <div style="display:flex;align-items:center;gap:8px;padding:2px 10px 8px;font-size:11px">
+      <span class="dim" style="width:50px">Strength</span><div class="slider"><i style="width:45%"></i><b style="left:45%"></b></div><span class="mono" style="width:28px;text-align:right">45%</span>
+    </div>
+    <div style="padding:0 10px 7px"><div class="seg" style="display:flex"><span style="flex:1;text-align:center">Blend</span><span style="flex:1;text-align:center">Flip</span><span style="flex:1;text-align:center">Diff</span><span class="on" style="flex:1;text-align:center">Tint</span></div></div>
+    <div style="display:flex;align-items:center;gap:7px;padding:0 10px;font-size:11px"><span class="tog on"></span>Smart average<span class="sp"></span><span class="dim2 mono" style="font-size:9.5px">track colors</span></div>
+  </div>
+</div>
+
+<!-- ===== TIMELINE ===== -->
+<div class="abs tl" id="tl">
+  <div class="tlh">
+    <span class="badge" style="left:2px;top:6px">12</span>
+    <span class="lab" style="margin-left:16px;color:var(--dim)">Timeline</span>
+    <span class="stab">Shot 1 <span class="mono dim2" style="font-size:9.5px">96</span></span>
+    <span class="stab">Shot 2 <span class="mono dim2" style="font-size:9.5px">72</span></span>
+    <span class="stab on">Shot 3 <span class="mono" style="font-size:9.5px">120</span></span>
+    <div class="vsep" style="height:18px"></div>
+    <span class="mono dim" style="font-size:13px;letter-spacing:6px">⏮◀▶▶⏭</span>
+    <span class="mono dim2" style="font-size:12px">⟲</span>
+    <div class="vsep" style="height:18px"></div>
+    <span class="counter">Shot 3 · Frame <span style="color:var(--mg)">48</span> / 120</span>
+    <span class="mono dim" style="font-size:11.5px">00:00:02:00</span>
+    <span class="tag" style="color:#fff;border-color:#555">24 fps</span>
+    <span class="sp"></span>
+    <span class="row" style="font-size:10.5px;color:var(--dim);gap:10px">
+      <span class="row" style="gap:4px"><i style="width:8px;height:8px;background:var(--cy)"></i>T1</span>
+      <span class="row" style="gap:4px"><i style="width:8px;height:8px;background:var(--mg)"></i>T2</span>
+      <span class="row" style="gap:4px"><i style="width:8px;height:8px;background:var(--ye)"></i>Board</span>
+      <span class="row" style="gap:4px"><i style="width:8px;height:8px;background:var(--li)"></i>Audio</span>
+      <span class="row" style="gap:4px"><i style="width:8px;height:8px;border:1.5px solid #fff"></i>Onion</span>
+    </span>
+    <div class="vsep" style="height:18px"></div>
+    <span class="row" style="font-size:11px"><span class="tog on"></span>Snap</span>
+    <div class="row" style="width:110px"><span class="dim2">−</span><div class="slider"><i style="width:62%"></i><b style="left:62%"></b></div><span class="dim2">＋</span></div>
+  </div>
+</div>
+
+<script>
+(function(){
+  const F0=17, CW=40, LX=160;
+  const fx=f=>(f-F0)*CW;
+  const P1=f=>({x: f<=40 ? 55+f*0.4 : 71+(f-40)*1.2, y: 160-((f>=42&&f<=50)?14*Math.sin(Math.PI*(f-42)/8):0)});
+  const P2=f=>({x: f<40 ? 260 : 260-(f-40)*5, y:160});
+  function scene(o){
+    let s='<svg viewBox="0 0 300 200" preserveAspectRatio="xMidYMid slice"><use href="#set"/>';
+    if(o.t1!=null){const p=P1(o.t1);s+=`<ellipse cx="${p.x}" cy="161" rx="16" ry="3.4" fill="rgba(0,0,0,.42)"/><use href="#cat" transform="translate(${p.x},${p.y}) scale(1.1)"/>`;}
+    if(o.t2!=null){const p=P2(o.t2);s+=`<ellipse cx="${p.x}" cy="161" rx="18" ry="3.6" fill="rgba(0,0,0,.45)"/><use href="#cat" transform="translate(${p.x},${p.y}) scale(-1.1,1.1)"/>`;}
+    if(o.night)s+='<rect width="300" height="200" fill="rgba(18,45,150,.5)"/>';
+    if(o.sb)s+='<rect width="300" height="200" fill="rgba(250,204,21,.12)"/>';
+    return s+'</svg>';
+  }
+  // layer thumbs
+  document.querySelectorAll('[data-scene]').forEach(el=>{
+    const v=el.dataset.scene;
+    if(v.startsWith('t1:'))el.innerHTML=scene({t1:+v.slice(3)});
+    else if(v.startsWith('t2:'))el.innerHTML=scene({t2:+v.slice(3)});
+    else if(v==='sb')el.innerHTML=scene({t1:44,t2:44,sb:1});
+    else el.innerHTML=scene({});
+  });
+
+  // ---- frame pairs strip ----
+  const pairs=document.getElementById('pairs');
+  let h='';
+  h+=`<div style="position:absolute;left:10px;top:48px;font:700 11px var(--mono);color:var(--cy)">T1</div>`;
+  h+=`<div style="position:absolute;left:10px;top:112px;font:700 11px var(--mono);color:var(--mg)">T2</div>`;
+  for(let i=0;i<10;i++){
+    const f=41+i, x=44+i*101.4;
+    const cur=f===48;
+    if(cur)h+=`<div style="position:absolute;left:${x-5}px;top:25px;width:98px;height:146px;border:1px solid #fff;border-radius:2px;background:rgba(255,255,255,.04)"></div>`;
+    if(f<=48)h+=`<div class="pthumb" style="left:${x}px;top:30px;border:1px solid var(--cy)">${scene({t1:f})}</div>`;
+    else h+=`<div class="pempty" style="left:${x}px;top:30px">—</div>`;
+    if(f<=47)h+=`<div class="pthumb" style="left:${x}px;top:93px;border:1px solid var(--mg)">${scene({t2:f})}</div>`;
+    else if(cur)h+=`<div class="pempty" style="left:${x}px;top:93px;border:1.5px dashed var(--mg);color:var(--mg);background:rgba(232,121,249,.07);flex-direction:column;gap:2px"><span style="color:var(--rec);font-size:14px;line-height:12px">●</span>next capture</div>`;
+    else h+=`<div class="pempty" style="left:${x}px;top:93px">—</div>`;
+    h+=`<div style="position:absolute;left:${x}px;top:154px;width:88px;text-align:center;font:${cur?'700':'400'} 10px var(--mono);color:${cur?'#fff':'var(--dim2)'}">${cur?'▲ F48 · now':'F'+f}</div>`;
+    if([45,46,47].includes(f))h+=`<div style="position:absolute;left:${x+72}px;top:96px;width:13px;height:10px;background:#fff;border-radius:2px;display:flex;align-items:center;justify-content:center"><svg width="10" height="10" style="color:#000"><use href="#i-eye"/></svg></div>`;
+    if(f===48||f===47)h+=`<div style="position:absolute;left:${x+72}px;top:33px;width:13px;height:10px;background:#fff;border-radius:2px;display:flex;align-items:center;justify-content:center"><svg width="10" height="10" style="color:#000"><use href="#i-eye"/></svg></div>`;
+  }
+  pairs.insertAdjacentHTML('beforeend',h);
+
+  // ---- timeline ----
+  const tl=document.getElementById('tl');
+  let t='';
+  const lanes={ov:[30,18],ru:[48,20],sb:[68,30],t1:[98,54],t2:[152,54],dl:[206,34],mu:[240,34],sc:[274,14],ft:[288,22]};
+  const L=k=>lanes[k];
+  // overview
+  t+=`<div class="lanehdr" style="top:${L('ov')[0]}px;height:18px"><span class="sub">PROJECT · 288 fr</span><span class="badge" style="left:136px;top:0px;width:16px;height:16px;line-height:16px;font-size:9.5px">13</span></div>`;
+  t+=`<div class="lane" style="top:30px;height:18px;background:#050507">`;
+  const sh=[[0,96,'Shot 1'],[96,72,'Shot 2'],[168,120,'Shot 3']];
+  sh.forEach(([s,n,name],i)=>{const x=s*5,w=n*5;
+    if(i<2)t+=`<div style="position:absolute;left:${x+1}px;top:3px;width:${w-2}px;height:12px;background:#1d1d24;border-radius:1px;font:600 9px/12px 'Segoe UI';color:var(--dim);padding-left:5px">${name} <span class="mono dim2">${n} fr ✓</span></div>`;
+    else{t+=`<div style="position:absolute;left:${x+1}px;top:3px;width:${w-2}px;height:12px;background:repeating-linear-gradient(135deg,#141419 0 4px,#0d0d11 4px 8px);border:1px solid #fff;border-radius:1px"></div>`;
+      t+=`<div style="position:absolute;left:${x+2}px;top:4px;width:${48*5}px;height:10px;background:linear-gradient(90deg,rgba(34,211,238,.55),rgba(232,121,249,.55));font:700 9px/10px 'Segoe UI';color:#000;padding-left:5px">Shot 3 · 48/120</div>`;}
+  });
+  t+=`<div style="position:absolute;left:${840+16*5}px;top:1px;width:${36*5}px;height:16px;border:1px solid rgba(255,255,255,.6);background:rgba(255,255,255,.08)"></div>`;
+  t+=`<div style="position:absolute;left:${840+47.5*5}px;top:0;width:2px;height:18px;background:var(--rec)"></div></div>`;
+  // ruler
+  t+=`<div class="lanehdr" style="top:48px;height:20px"><span class="sub">FRAME</span><span class="sp"></span><span class="sub" style="color:var(--dim)">17–52</span></div>`;
+  t+=`<div class="lane" style="top:48px;height:20px;background:#08080a">`;
+  for(let f=F0;f<F0+36;f++){const x=fx(f);
+    t+=`<div style="position:absolute;left:${x}px;bottom:0;width:1px;height:${f%5===0?9:4}px;background:${f%5===0?'#666':'#333'}"></div>`;
+    if(f%5===0)t+=`<div style="position:absolute;left:${x+3}px;top:2px;font:9.5px var(--mono);color:var(--dim)">${f}</div>`;}
+  t+=`</div>`;
+  // storyboard lane
+  t+=`<div class="lanehdr" style="top:68px;height:30px;box-shadow:inset 3px 0 0 var(--ye)"><span class="nm" style="color:var(--ye)">Storyboard</span><span class="sp"></span><span class="sub">5 pins</span><svg class="ic dim2"><use href="#i-eye"/></svg><span class="badge" style="left:-2px;top:6px;display:none"></span></div>`;
+  t+=`<div class="lane" style="top:68px;height:30px;background:rgba(250,204,21,.03)">`;
+  [[17,'3-1'],[26,'3-2'],[35,'3-3'],[44,'3-4 jump'],[51,'3-5']].forEach(([f,lab])=>{const x=fx(f)+1;
+    t+=`<div class="marker" style="left:${x}px;top:0;height:30px;--c:var(--ye)"></div>`;
+    t+=`<div style="position:absolute;left:${x+3}px;top:4px;width:33px;height:22px;border:1px solid var(--ye);border-radius:2px;overflow:hidden;filter:grayscale(1) contrast(1.3) brightness(1.3)">${scene({t1:f,t2:f,sb:1})}</div>`;
+    t+=`<div style="position:absolute;left:${x+40}px;top:9px;font:600 9.5px var(--mono);color:var(--ye)">${lab}</div>`;});
+  t+=`</div>`;
+  // video tracks
+  function track(key,which,last,holds,night,onion,color,name,sub){
+    const [top,hgt]=L(key);
+    t+=`<div class="lanehdr" style="top:${top}px;height:${hgt}px;box-shadow:inset 3px 0 0 ${color};flex-direction:column;align-items:flex-start;justify-content:center;gap:3px;padding-left:12px">
+      <div class="row" style="width:100%"><span class="mono" style="font-size:10px;color:${color};font-weight:700">V${which}</span><span class="nm">Track ${which}</span><span class="sp"></span><svg class="ic"><use href="#i-eye"/></svg><svg class="ic dim2"><use href="#i-lock"/></svg></div>
+      <div class="row" style="width:100%"><span class="sub">${sub}</span>${which===2?'<span class="recchip" style="margin-left:auto">● REC</span>':''}</div></div>`;
+    t+=`<div class="lane" style="top:${top}px;height:${hgt}px;background:${which===1?'rgba(34,211,238,.035)':'rgba(232,121,249,.045)'};--c:${color}">`;
+    // preset runs
+    let runs=[],cur=null;
+    for(let f=F0;f<=last;f++){const p=night.has(f)?'Night Blue':'Key Light Warm';
+      if(!cur||cur.p!==p){cur={p,s:f,e:f};runs.push(cur);}else cur.e=f;}
+    runs.forEach(r=>{const c=r.p==='Night Blue'?'var(--nb)':'var(--warm)';
+      t+=`<div class="pbar" style="left:${fx(r.s)+1}px;width:${(r.e-r.s+1)*CW-2}px;background:${c};${r.p==='Night Blue'?'color:#fff':''}">${r.p}</div>`;});
+    let f=F0;
+    while(f<F0+36){
+      const x=fx(f);
+      if(f>last){
+        if(which===2&&f===48){t+=`<div class="pend" style="left:${x+1}px;width:${CW-2}px"><span style="color:var(--rec)">●</span>REC</div><div class="fno" style="left:${x+3}px;color:var(--mg)">48</div>`;}
+        else t+=`<div class="slot" style="left:${x+1}px;width:${CW-2}px"></div>`;
+        f++;continue;}
+      const len=holds.has(f)?2:1, w=len*CW-2, on=onion.has(f);
+      t+=`<div class="cell${on?' on':''}" style="left:${x+1}px;width:${w}px">${scene(which===1?{t1:f,night:night.has(f)}:{t2:f,night:night.has(f)})}</div>`;
+      if(len===2)t+=`<div class="x2" style="left:${x+w-21}px">x2</div>`;
+      t+=`<div class="fno" style="left:${x+2}px;${on?'color:#fff':''}">${f}</div>`;
+      t+=`<div class="oeye ${on?'on':'off'}" style="left:${x+w-14}px"><svg width="10" height="10"><use href="#i-eye"/></svg></div>`;
+      f+=len;
+    }
+    t+=`</div>`;
+  }
+  track('t1',1,48,new Set([19,30]),new Set([26,27]),new Set([47,48]),'var(--cy)','Track 1','main · 48 fr');
+  track('t2',2,47,new Set([22,37]),new Set([27,28]),new Set([45,46,47]),'var(--mg)','Track 2','dup actor · 47 fr');
+  // audio lanes
+  function rnd(i){const v=Math.sin(i*12.9898+78.233)*43758.5453;return v-Math.floor(v);}
+  function wave(w,h,seed,amp,dens){let d='';const mid=h/2;
+    for(let x=1;x<w;x+=2){const env=(0.35+0.65*Math.abs(Math.sin(x/(dens)+seed)))*amp;const a=Math.max(1,env*(0.3+0.7*rnd(x+seed*100))*mid);d+=`M${x} ${(mid-a).toFixed(1)}V${(mid+a).toFixed(1)}`;}
+    return `<svg width="${w}" height="${h}" style="position:absolute;left:0;top:0"><path d="${d}" stroke="#a3e635" stroke-width="1.1" opacity=".9"/></svg>`;}
+  function audio(key,name,sub,clips){
+    const [top,hgt]=L(key);
+    t+=`<div class="lanehdr" style="top:${top}px;height:${hgt}px;box-shadow:inset 3px 0 0 var(--li);padding-left:12px"><span class="mono" style="font-size:10px;color:var(--li);font-weight:700">A${key==='dl'?1:2}</span><span class="nm">${name}</span><span class="sp"></span><span class="sub">${sub}</span><span class="mono dim2" style="font-size:9.5px;border:1px solid var(--ln2);padding:0 3px;border-radius:2px">M</span><span class="mono dim2" style="font-size:9.5px;border:1px solid var(--ln2);padding:0 3px;border-radius:2px">S</span></div>`;
+    t+=`<div class="lane" style="top:${top}px;height:${hgt}px">`;
+    clips.forEach(([s,e,lab,seed,amp,dens])=>{const x=s<F0?-4:fx(s)+1,w=(e-Math.max(s,F0))*CW+(s<F0?4:-2);
+      t+=`<div style="position:absolute;left:${x}px;top:3px;width:${w}px;height:${hgt-6}px;background:rgba(163,230,53,.09);border:1px solid rgba(163,230,53,.55);border-radius:2px;overflow:hidden">${wave(w,hgt-6,seed,amp,dens)}<span style="position:absolute;left:4px;top:1px;font:600 8.5px var(--mono);color:#d9f99d;background:rgba(0,0,0,.65);padding:0 3px">${lab}</span></div>`;});
+    t+=`</div>`;
+  }
+  audio('dl','Dialogue','−3 dB',[[18,30,'mrow_line_01.wav',1.3,.9,9],[38,53,'mrow_line_02.wav',4.1,.85,7]]);
+  audio('mu','Music','−12 dB',[[10,53,'theme_loop_A.wav',2.2,.55,23]]);
+  // audio markers
+  [[24,'door slam','#fb923c'],[44,'jump!','#a3e635'],[50,'look left','#38bdf8']].forEach(([f,lab,c])=>{
+    const x=LX+fx(f)+20;
+    t+=`<div class="marker" style="left:${x}px;top:206px;height:68px;--c:${c};z-index:5"></div>`;
+    t+=`<div class="marker" style="left:${x}px;top:68px;height:138px;--c:${c};opacity:.28;border-left-style:dashed;z-index:5"></div>`;
+    t+=`<div class="mflag" style="left:${x}px;top:${207}px;--c:${c};z-index:6">${lab}</div>`;});
+  // scrollbar
+  t+=`<div class="lanehdr" style="top:274px;height:14px;border-bottom:1px solid var(--ln)"></div><div class="lane" style="top:274px;height:14px;background:#060608"><div style="position:absolute;left:${(16/120)*1440}px;top:3px;width:${(36/120)*1440}px;height:7px;background:#2c2c36;border-radius:1px"></div></div>`;
+  // footer
+  t+=`<div style="position:absolute;left:0;top:288px;width:1600px;height:22px;background:#000;border-top:1px solid var(--ln);display:flex;align-items:center;gap:18px;padding:0 10px;font:10.5px var(--mono);color:var(--dim2)">
+    <span style="color:var(--dim)">Mrow — Episode 1</span><span>3 shots · 288 fr</span><span>Shot 3: <span style="color:var(--cy)">T1 48</span> · <span style="color:var(--mg)">T2 47</span> · comp 47</span><span>RAW cache 1.4 GB</span><span class="sp"></span><span>D:\\Mrow\\ep01\\shot03</span><span>Autosaved 14 s ago</span><span style="color:#4ade80">● Canon EOS · USB · Live</span></div>`;
+  // playhead
+  const px=LX+fx(48)+20;
+  t+=`<div style="position:absolute;left:${px}px;top:48px;width:0;height:226px;border-left:1.5px solid var(--rec);z-index:20"></div>`;
+  t+=`<div style="position:absolute;left:${px-15}px;top:49px;width:30px;height:15px;background:var(--rec);color:#fff;font:700 10px/15px var(--mono);text-align:center;border-radius:2px;z-index:21">48</div>`;
+  // badges
+  t+=`<span class="badge" style="left:74px;top:74px">14</span>`;
+  t+=`<span class="badge" style="left:90px;top:143px">15</span>`;
+  t+=`<span class="badge" style="left:60px;top:231px">16</span>`;
+  tl.insertAdjacentHTML('beforeend',t);
+})();
+</script>
+</body>
+</html>
