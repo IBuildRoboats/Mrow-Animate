@@ -121,7 +121,7 @@ public sealed class CanonDriver : ICameraDriver
                     Driver = Kind,
                     Name = list[i].Desc,
                     Port = list[i].Port,
-                    Caps = new CameraCaps { LiveView = true, LiveViewZoom = [1, 5, 10], FocusDrive = true, Capture = true, Settings = true },
+                    Caps = new CameraCaps { LiveView = true, LiveViewZoom = [1, 5, 10], FocusDrive = true, Capture = true, Settings = true, FocusPoint = true },
                 });
             }
         }
@@ -176,7 +176,7 @@ public sealed class CanonDriver : ICameraDriver
             Driver = Kind,
             Name = info.szDeviceDescription ?? "Canon camera",
             Port = info.szPortName ?? "",
-            Caps = new CameraCaps { LiveView = true, LiveViewZoom = [1, 5, 10], FocusDrive = true, Capture = true, Settings = true },
+            Caps = new CameraCaps { LiveView = true, LiveViewZoom = [1, 5, 10], FocusDrive = true, Capture = true, Settings = true, FocusPoint = true },
         };
         var session = new CanonSession(this, camRef, cameraInfo, sink);
         try
@@ -706,24 +706,7 @@ internal sealed class CanonSession : ICameraSession
                 _coord = coord;
             if (_coord.width <= 0) return SetUInt(_cam, Eds.kEdsPropID_Evf_Zoom, (uint)zoom);
 
-            // Size of the zoomed area in the coordinate system: use what the camera last reported for this zoom.
-            int rw, rh;
-            if (zoom > 1 && _lastZoom == (uint)zoom && _lastZoomRectSize.width > 0)
-            {
-                rw = _lastZoomRectSize.width;
-                rh = _lastZoomRectSize.height;
-            }
-            else
-            {
-                var z = Math.Max(zoom, 5); // at 1x the position is the AF/zoom frame for the next 5x
-                rw = _coord.width / z;
-                rh = _coord.height / z;
-            }
-            var pos = new Eds.EdsPoint
-            {
-                x = Math.Clamp((int)Math.Round(center.X * _coord.width - rw / 2.0), 0, Math.Max(0, _coord.width - rw)),
-                y = Math.Clamp((int)Math.Round(center.Y * _coord.height - rh / 2.0), 0, Math.Max(0, _coord.height - rh)),
-            };
+            var pos = EvfPosition(zoom, center);
             // Position first so the zoom lands where the user clicked; some bodies only accept it once zoomed.
             var posErr = SetStruct(_cam, Eds.kEdsPropID_Evf_ZoomPosition, pos);
             var err = SetUInt(_cam, Eds.kEdsPropID_Evf_Zoom, (uint)zoom);
@@ -731,6 +714,33 @@ internal sealed class CanonSession : ICameraSession
             if (posErr != Eds.EDS_ERR_OK && zoom > 1) return SetStruct(_cam, Eds.kEdsPropID_Evf_ZoomPosition, pos);
             return Eds.EDS_ERR_OK;
         }, "Set live view zoom").ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Evf zoom position (top-left of the zoom box, camera coordinate system) for a box centered on
+    /// <paramref name="center"/>. At 1x the same position places the live view AF frame (and the next 5x box).
+    /// Needs <see cref="_coord"/>.
+    /// </summary>
+    private Eds.EdsPoint EvfPosition(int zoom, NormPoint center)
+    {
+        // Size of the zoomed area in the coordinate system: use what the camera last reported for this zoom.
+        int rw, rh;
+        if (zoom > 1 && _lastZoom == (uint)zoom && _lastZoomRectSize.width > 0)
+        {
+            rw = _lastZoomRectSize.width;
+            rh = _lastZoomRectSize.height;
+        }
+        else
+        {
+            var z = Math.Max(zoom, 5); // at 1x the position is the AF/zoom frame for the next 5x
+            rw = _coord.width / z;
+            rh = _coord.height / z;
+        }
+        return new Eds.EdsPoint
+        {
+            x = Math.Clamp((int)Math.Round(center.X * _coord.width - rw / 2.0), 0, Math.Max(0, _coord.width - rw)),
+            y = Math.Clamp((int)Math.Round(center.Y * _coord.height - rh / 2.0), 0, Math.Max(0, _coord.height - rh)),
+        };
     }
 
     public Task DriveFocusAsync(int step)
@@ -749,9 +759,22 @@ internal sealed class CanonSession : ICameraSession
             "Drive focus (needs live view and the lens switch on AF)");
     }
 
-    public async Task AutoFocusAsync()
+    public async Task AutoFocusAsync(NormPoint? point = null)
     {
         EnsureAlive();
+        if (point != null)
+        {
+            // Move the live view AF frame (= the zoom box: zoomed in, this recenters the zoomed area; the frames'
+            // ZoomRect reports where it landed).
+            await RetryBusyAsync(() =>
+            {
+                if (_coord.width <= 0 && GetStruct(_cam, Eds.kEdsPropID_Evf_CoordinateSystem, out Eds.EdsSize coord) == Eds.EDS_ERR_OK)
+                    _coord = coord;
+                if (_coord.width <= 0) return Eds.EDS_ERR_NOT_SUPPORTED;
+                return SetStruct(_cam, Eds.kEdsPropID_Evf_ZoomPosition, EvfPosition((int)Math.Max(1u, _lastZoom), point));
+            }, "Move AF point (live view on, AF method set to a single-point mode?)").ConfigureAwait(false);
+            await Task.Delay(120).ConfigureAwait(false);
+        }
         var done = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         _afDone = done;
         try

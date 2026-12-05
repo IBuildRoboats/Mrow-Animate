@@ -40,11 +40,21 @@ Click the camera pill in the title bar to pick and connect a camera.
 | P | Focus peaking |
 | Shift+L | Edit split lines |
 | , / . | Focus near / far (Shift = medium, Ctrl = large) |
+| Shift+click on live view | Autofocus on that point |
 | + / − | Hold of selected frames |
 | I | Insert next capture before the selected frame |
 | Delete | Remove selected frames from the track (files stay in the library) |
 | Ctrl+D | Duplicate frames · Ctrl+Z / Ctrl+Shift+Z undo / redo |
 | Esc | Stop / clear selection, insert point, retake |
+
+## Timeline and splits
+
+- Clicking or scrubbing the timeline shows the frame under the playhead. Where the track you're working on
+  has no frame yet, the viewer switches to live view instead. Clicking a lane or frame makes that track the
+  working track.
+- Split lines are stored per frame. Editing a split (or dropping a track on a region) changes only the frame
+  shown; with several frames selected (Shift/Ctrl+click), all of them snap to the split you're editing.
+  Frames not shot yet start with the split of the frame before them.
 
 ## Dev automation
 

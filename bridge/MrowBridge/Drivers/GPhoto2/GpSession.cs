@@ -103,6 +103,8 @@ internal sealed class GpSession : ICameraSession
             FocusDrive = _widgets.ContainsKey("manualfocusdrive"),
             Capture = true,
             Settings = true,
+            // EOS: the live view AF frame follows eoszoomposition, so AF can be aimed at a point.
+            FocusPoint = _widgets.ContainsKey("eoszoomposition") && _widgets.ContainsKey("autofocusdrive"),
         };
         foreach (var p in BuildAll()) _lastProps[p.Prop.Id] = p.Prop;
         var model = _widgets.TryGetValue("cameramodel", out var cm) && cm.Value.Length > 0 ? cm.Value : Info.Name;
@@ -700,22 +702,31 @@ internal sealed class GpSession : ICameraSession
                 _zoomRect = null;
                 return;
             }
-            // The zoom position is the top-left corner of the zoomed area in sensor pixels (measured on an EOS 800D:
-            // 6000x4000 space, area = 1/zoom of the frame). The camera keeps the area inside an inner region, about
-            // 5.5% / 5% in from the edges, so clamp to that too and the reported zoomRect matches what is shown.
-            double rw = _coordW / (double)zoom, rh = _coordH / (double)zoom;
-            double mx = ZoomMarginX * _coordW, my = ZoomMarginY * _coordH;
-            var x = (int)Math.Round(Math.Clamp(center.X * _coordW - rw / 2, mx, Math.Max(mx, _coordW - mx - rw)));
-            var y = (int)Math.Round(Math.Clamp(center.Y * _coordH - rh / 2, my, Math.Max(my, _coordH - my - rh)));
-            var pos = string.Create(CultureInfo.InvariantCulture, $"{x},{y}");
+            var (pos, rect) = ZoomPosition(zoom, center);
             if (_widgets.ContainsKey("eoszoomposition")) WriteWidget("eoszoomposition", pos);
             var rc = WriteWidget("eoszoom", zoom.ToString(CultureInfo.InvariantCulture));
             if (rc < Gp.GP_OK) throw Fail(rc, "Live view zoom");
             // Some bodies only take the position once zoomed in.
             if (_widgets.ContainsKey("eoszoomposition")) WriteWidget("eoszoomposition", pos);
             _zoom = zoom;
-            _zoomRect = new NormRect(x / (double)_coordW, y / (double)_coordH, rw / _coordW, rh / _coordH);
+            _zoomRect = rect;
         });
+    }
+
+    /// <summary>
+    /// eoszoomposition value for a zoom box of 1/<paramref name="zoom"/> of the frame centered on <paramref name="center"/>.
+    /// The position is the top-left corner of the box in sensor pixels (measured on an EOS 800D: 6000x4000 space).
+    /// The camera keeps the box inside an inner region, about 5.5% / 5% in from the edges, so clamp to that too and the
+    /// reported zoomRect matches what is shown. At 1x the same position places the AF frame (and the next 5x box).
+    /// </summary>
+    private (string Pos, NormRect Rect) ZoomPosition(int zoom, NormPoint center)
+    {
+        double rw = _coordW / (double)zoom, rh = _coordH / (double)zoom;
+        double mx = ZoomMarginX * _coordW, my = ZoomMarginY * _coordH;
+        var x = (int)Math.Round(Math.Clamp(center.X * _coordW - rw / 2, mx, Math.Max(mx, _coordW - mx - rw)));
+        var y = (int)Math.Round(Math.Clamp(center.Y * _coordH - rh / 2, my, Math.Max(my, _coordH - my - rh)));
+        var pos = string.Create(CultureInfo.InvariantCulture, $"{x},{y}");
+        return (pos, new NormRect(x / (double)_coordW, y / (double)_coordH, rw / _coordW, rh / _coordH));
     }
 
     // ------------------------------------------------------------------ focus
@@ -750,13 +761,31 @@ internal sealed class GpSession : ICameraSession
         });
     }
 
-    public async Task AutoFocusAsync()
+    public async Task AutoFocusAsync(NormPoint? point = null)
     {
         EnsureAlive();
         await _t.Invoke(() =>
         {
             EnsureAlive();
             if (!_widgets.ContainsKey("autofocusdrive")) throw new BridgeException("This camera can't autofocus remotely");
+            if (point != null)
+            {
+                if (!_widgets.ContainsKey("eoszoomposition"))
+                    throw new BridgeException("This camera can't move its AF point from the app — autofocus without a point instead");
+                // EOS live view: the AF frame is the zoom box. Not zoomed: place a 5x-sized box (the AF frame) centered
+                // on the point. Zoomed: keep the zoom and recenter the zoomed area on the point.
+                var (pos, rect) = ZoomPosition(_zoom > 1 ? _zoom : 5, point);
+                var prc = WriteWidget("eoszoomposition", pos);
+                if (prc < Gp.GP_OK)
+                {
+                    var ex = Fail(prc, "Move AF point");
+                    throw _dead ? ex : new BridgeException($"{ex.Message} — set live view AF to a single-point mode (not face tracking)");
+                }
+                if (_zoom > 1) _zoomRect = rect;
+                Log.Info($"gphoto2: AF point → {pos} (zoom {_zoom})");
+                // Give the body a moment to move the frame before AF starts.
+                Thread.Sleep(120);
+            }
             var rc = WriteWidget("autofocusdrive", "1");
             if (rc < Gp.GP_OK)
             {

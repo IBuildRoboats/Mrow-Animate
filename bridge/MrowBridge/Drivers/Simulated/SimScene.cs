@@ -30,6 +30,35 @@ public static class SimScene
     // Depths in focus units (0 = nearest focus distance, 400 = infinity-ish).
     private const double DepthWall = 340, DepthLamp = 290, DepthTable = 205, DepthChart = 190, DepthCat = 180, DepthMug = 60;
 
+    /// <summary>Where autofocus without a point lands (the character's plane).</summary>
+    public const double DefaultAfDepth = DepthCat;
+
+    /// <summary>
+    /// Depth (focus units) of the frontmost scene layer under a normalized point of the full frame at scene time
+    /// <paramref name="t"/> — what a contrast/phase AF frame placed there would lock onto. Rough layout boxes.
+    /// </summary>
+    public static double DepthAt(double nx, double ny, double t)
+    {
+        var x = nx * DesignW;
+        var y = ny * DesignH;
+        // Mug (body, rim and handle), nearest.
+        if ((x >= 40 && x <= 230 && y >= 618) || (x >= 205 && x <= 300 && y >= 680 && y <= 800)) return DepthMug;
+        // Cat: body, head + ears, tail (follows its walk).
+        var (cx, dir) = CatPosition(t);
+        var hx = cx + dir * 80;
+        if ((x >= cx - 90 && x <= cx + 90 && y >= 480 && y <= 650)
+            || (x >= hx - 55 && x <= hx + 55 && y >= 430 && y <= 575)
+            || (Math.Min(cx - dir * 160, cx - dir * 60) <= x && x <= Math.Max(cx - dir * 160, cx - dir * 60) && y >= 450 && y <= 590))
+            return DepthCat;
+        if (x >= 925 && x <= 1085 && y >= 425 && y <= 615) return DepthChart;
+        // Lamp: shade, bulb, stem, base.
+        if ((x >= 685 && x <= 835 && y >= 165 && y <= 275) || (x >= 745 && x <= 775 && y >= 250 && y <= 520)
+            || (x >= 690 && x <= 830 && y >= 505 && y <= 535))
+            return DepthLamp;
+        if (y >= HorizonY) return DepthTable;
+        return DepthWall;
+    }
+
     private static float Sigma(double focus, double depth) => (float)Math.Min(22, Math.Abs(focus - depth) * 0.05);
 
     /// <summary>

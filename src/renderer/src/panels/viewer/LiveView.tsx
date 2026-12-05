@@ -20,8 +20,10 @@ import { SplitOverlay } from './SplitOverlay'
 import { ZoomMiniMap, ZoomPick } from './ZoomOverlay'
 import { HistogramOverlay } from './HistogramOverlay'
 import { TrackDropOverlay } from './TrackDropOverlay'
+import { useSplitContext } from '@/state/splitContext'
 import { currentTrackDrag, dropLines, dropTrackOnRegion, isTrackDrag, trackDragLabel, type TrackDragPayload } from './trackDrop'
 import { toast } from '@/state/uiStore'
+import { cameraActions } from '@/camera/manager'
 import { IconCamera, IconFrame } from './icons'
 import './viewer.css'
 
@@ -101,6 +103,8 @@ function useViewerHotkeys(): void {
 export function LiveView(): ReactNode {
   /** Track being dragged over the viewer from the timeline (normalized full-frame cursor). */
   const [trackDrop, setTrackDrop] = useState<{ x: number; y: number } | null>(null)
+  /** Where the last Shift+click autofocus was aimed (stage-normalized), shown briefly as a focus box. */
+  const [afMark, setAfMark] = useState<{ u: number; v: number; key: number } | null>(null)
   const containerRef = useRef<HTMLDivElement>(null)
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const engineRef = useRef<ViewerEngine | null>(null)
@@ -161,6 +165,7 @@ export function LiveView(): ReactNode {
   const imgAspect = aspect ?? project.aspect.w / project.aspect.h
   const rect = letterbox(size.w, size.h, imgAspect)
   const shot = activeShot(project)
+  const splitCtx = useSplitContext()
   const guides = project.session.guides
   const layers = useMemo(() => onionLayers(project), [project])
   const frameScene = useMemo(
@@ -177,7 +182,7 @@ export function LiveView(): ReactNode {
   const overlayZr = liveish ? liveZr : null
 
   // ---- drag a timeline track onto a split region
-  const dropPoint = (e: React.DragEvent): { x: number; y: number } | null => {
+  const dropPoint = (e: { clientX: number; clientY: number }): { x: number; y: number } | null => {
     const b = containerRef.current?.getBoundingClientRect()
     if (!b || rect.w < 2) return null
     const u = (e.clientX - b.left - rect.x) / rect.w
@@ -195,6 +200,18 @@ export function LiveView(): ReactNode {
     <div
       ref={containerRef}
       className="lv"
+      onClick={(e) => {
+        // Shift+click on the live picture: autofocus on that point (plain clicks never refocus).
+        if (!e.shiftKey || e.button !== 0 || !liveish || !connected || editing || zoomPick) return
+        if (showing !== 'live' && showing !== 'onion') return
+        const p = dropPoint(e)
+        if (!p) return
+        e.preventDefault()
+        const b = containerRef.current!.getBoundingClientRect()
+        setAfMark({ u: (e.clientX - b.left - rect.x) / rect.w, v: (e.clientY - b.top - rect.y) / rect.h, key: Date.now() })
+        if (!connected.caps.focusPoint) toast(`${connected.name} can't aim autofocus from here; focusing at its own AF point`)
+        void cameraActions.autoFocus(p)
+      }}
       onDragOver={(e) => {
         if (!isTrackDrag(e)) return
         const p = dropPoint(e)
@@ -216,7 +233,7 @@ export function LiveView(): ReactNode {
         const p = dropPoint(e)
         const raw = e.dataTransfer.getData('application/x-mrow-track')
         if (!p || !raw) return
-        const name = dropTrackOnRegion(shot.id, JSON.parse(raw) as TrackDragPayload, p)
+        const name = dropTrackOnRegion(splitCtx, JSON.parse(raw) as TrackDragPayload, p)
         if (name) toast(`${name} placed in that region`)
       }}
     >
@@ -250,7 +267,7 @@ export function LiveView(): ReactNode {
           {!(liveish && zoomed) && <GuidesOverlay W={rect.w} H={rect.h} guides={guides} />}
           {(guides.splitLines || editing) && (frameScene ? frameScene.shotIndex === project.shots.indexOf(shot) : true) && (
             <SplitOverlay
-              shot={shot}
+              ctx={splitCtx}
               activeTrackId={project.session.activeTrackId}
               W={rect.w}
               H={rect.h}
@@ -264,13 +281,21 @@ export function LiveView(): ReactNode {
           {liveish && zoomed && miniRect && showing !== 'empty' && (
             <ZoomMiniMap zoom={Math.max(lvZoom, 2)} rect={miniRect} fullAspect={fullAspect.current} />
           )}
+          {afMark && liveish && (
+            <div
+              key={afMark.key}
+              className="lv-afmark"
+              style={{ left: afMark.u * rect.w, top: afMark.v * rect.h }}
+              onAnimationEnd={() => setAfMark(null)}
+            />
+          )}
           {trackDrop && dragPayload && (
             <TrackDropOverlay
               W={rect.w}
               H={rect.h}
               zr={overlayZr}
-              lines={dropLines(shot.splitLines)}
-              preview={shot.splitLines.length === 0}
+              lines={dropLines(splitCtx.split.lines)}
+              preview={splitCtx.split.lines.length === 0}
               point={trackDrop}
               label={trackDragLabel(project, shot.id, dragPayload)}
               color={dragColor}

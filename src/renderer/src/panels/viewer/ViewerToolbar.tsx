@@ -8,6 +8,7 @@ import { cameraActions } from '@/camera/manager'
 import { Button, Segmented, Select, cx } from '@/ui/primitives'
 import { useViewerStore } from './viewerStore'
 import { splitReadout } from './scene'
+import { splitScopeLabel, useSplitContext } from '@/state/splitContext'
 import { IconEye, IconGrid, IconHistogram, IconPeaking, IconSafe, IconSplit, IconThirds } from './icons'
 import './viewer.css'
 
@@ -37,6 +38,7 @@ export function ViewerToolbar(): ReactNode {
   const g = project.session.guides
   const onion = project.session.onion
   const shot = activeShot(project)
+  const splitCtx = useSplitContext()
   const layerCount = useMemo(() => onionLayers(project).length, [project])
   const zoomCaps = connected?.caps.liveViewZoom ?? []
 
@@ -96,9 +98,9 @@ export function ViewerToolbar(): ReactNode {
           size="sm"
           active={g.splitLines}
           onClick={() => updateGuides({ splitLines: !g.splitLines })}
-          title={`Show split lines and regions (${shot.splitLines.length} line${shot.splitLines.length === 1 ? '' : 's'})`}
+          title={`Show split lines and regions (${splitCtx.split.lines.length} line${splitCtx.split.lines.length === 1 ? '' : 's'} on ${splitScopeLabel(splitCtx)})`}
         >
-          <IconSplit /> <span className="mono">{splitReadout(shot)}</span>
+          <IconSplit /> <span className="mono">{splitReadout(shot, splitCtx.split)}</span>
         </Button>
         <Button
           size="sm"

@@ -79,6 +79,8 @@ and a foreground mug) at about 24 fps and reacts to its settings:
 - **Picture style** changes saturation. Monochrome is black and white.
 - **Focus**: each layer sits at a depth and is blurred by its distance from the focus position. `driveFocus`
   moves the focus by 1, 5 or 25 units for steps 1, 2 or 3. `autoFocus` snaps back onto the cat.
+  `autoFocus` with a `point` focuses on whatever layer is under it (mug, cat, chart, lamp, table or wall). When the
+  view is zoomed, it also moves the zoomed area to that point, the same way an EOS body does.
 - **Zoom**: 5× and 10× crop around the chosen center and fill in `zoomRect`.
 - **Capture** renders full resolution: 6000×4000 for RAW and L, 3984×2656 for M, 2976×1984 for S. The simulator
   can't write a real RAW file, so the RAW quality writes a JPEG named `<baseName>.SIM.JPG`.
@@ -121,7 +123,9 @@ The bridge keeps working with the simulator.
   `OBJECT_NOTREADY` and busy are retried. `Evf_Zoom`, `Evf_ZoomRect` and `Evf_CoordinateSystem` fill in the frame
   header. Zoom sets `Evf_ZoomPosition` (clamped, in the camera's coordinate system) and `Evf_Zoom`.
 - **Focus** uses `DriveLensEvf` (Near3..1 / Far1..3, which needs live view and the lens switch on AF). AF uses
-  `DoEvfAf` ON, waits for the AF result or 2.5 s, then OFF.
+  `DoEvfAf` ON, waits for the AF result or 2.5 s, then OFF. `autoFocus` with a `point` first sets `Evf_ZoomPosition`
+  so that a 5×-sized box (or the current zoom box, when zoomed) is centered on the point. That position is also the
+  live view AF frame.
 - **Errors** are reported with the SDK's symbolic name, for example
   `Take picture failed: EDS_ERR_TAKE_PICTURE_AF_NG (0x00008D01) — autofocus failed`.
 
@@ -196,7 +200,11 @@ found, it reports itself unavailable with the reason and the bridge keeps workin
   matches what is shown. These widgets are write-only (reading them back always gives "0"), so the driver tracks
   zoom itself.
 - **Focus**: `manualfocusdrive` = "Near 3/2/1" or "Far 1/2/3", then "None". AF sets `autofocusdrive=1`, waits 1.5 s
-  with live view still running, then sets it back to 0. Both need the lens switch on AF.
+  with live view still running, then sets it back to 0. Both need the lens switch on AF. `autoFocus` with a `point`
+  (`caps.focusPoint`, which is set when `eoszoomposition` exists) first writes `eoszoomposition` so that the AF frame
+  is centered on the point. At 1× it uses a box 1/5 of the frame. When zoomed, it uses the current zoom box and
+  recenters the zoomed view. The same clamping applies. The camera's live view AF method must be a single-point
+  mode, not face tracking.
 - **Capture** (EOS): `eosremoterelease` "Press Full MF" (no autofocus, so a dark or plain set never blocks the
   shutter), then "Release Full" and "Release Half". Without the half release the camera answers every later
   setting change with PTP Device Busy. The driver then waits for `GP_EVENT_FILE_ADDED` (30 s plus the exposure time)

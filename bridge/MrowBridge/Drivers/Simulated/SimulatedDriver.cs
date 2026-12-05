@@ -23,7 +23,7 @@ public sealed class SimulatedDriver : ICameraDriver
         Driver = "simulated",
         Name = "Simulated Camera",
         Port = "virtual",
-        Caps = new CameraCaps { LiveView = true, LiveViewZoom = [1, 5, 10], FocusDrive = true, Capture = true, Settings = true },
+        Caps = new CameraCaps { LiveView = true, LiveViewZoom = [1, 5, 10], FocusDrive = true, Capture = true, Settings = true, FocusPoint = true },
     };
 
     public Task<IReadOnlyList<CameraInfo>> ListCamerasAsync() => Task.FromResult<IReadOnlyList<CameraInfo>>([Info]);
@@ -278,11 +278,17 @@ internal sealed class SimulatedSession : ICameraSession
         return Task.Delay(Math.Abs(step) * 15);
     }
 
-    public async Task AutoFocusAsync()
+    public async Task AutoFocusAsync(NormPoint? point = null)
     {
-        // Pretend AF hunts onto the character's plane.
-        await Task.Delay(350).ConfigureAwait(false);
-        lock (_gate) _focus = 180;
+        // Like an EOS body: the AF frame is the zoom position, so when zoomed, AF at a point recenters the zoomed area.
+        if (point != null)
+        {
+            lock (_gate) _zoomCenter = point;
+        }
+        // Pretend AF hunts (no point: onto the character's plane, like a centered AF frame on the set).
+        await Task.Delay(point == null ? 350 : 450).ConfigureAwait(false);
+        var depth = point == null ? SimScene.DefaultAfDepth : SimScene.DepthAt(point.X, point.Y, SceneTime);
+        lock (_gate) _focus = depth;
     }
 
     // ------------------------------------------------------------------ capture

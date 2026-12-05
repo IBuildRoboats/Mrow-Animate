@@ -281,7 +281,11 @@ class WebcamDriver implements CameraDriver {
       driver: 'webcam',
       name: track.label?.replace(/\s*\([0-9a-f]{4}:[0-9a-f]{4}\)\s*$/i, '') || 'Webcam',
       port: 'USB',
-      caps: { ...BASE_CAPS, focusDrive: this.mapped.some((m) => m.key === 'focusDistance') }
+      caps: {
+        ...BASE_CAPS,
+        focusDrive: this.mapped.some((m) => m.key === 'focusDistance'),
+        focusPoint: autoFocusMode(caps) != null && supportsPointsOfInterest(track)
+      }
     }
     return this.info
   }
@@ -428,12 +432,23 @@ class WebcamDriver implements CameraDriver {
     this.emit({ type: 'propertyChanged', property: this.buildProp(m, this.trackSettings()) })
   }
 
-  async autoFocus(): Promise<void> {
+  async autoFocus(point?: { x: number; y: number }): Promise<void> {
     const track = this.requireTrack()
-    const modes = ((track.getCapabilities?.() ?? {}) as Caps).focusMode
-    if (!Array.isArray(modes)) throw new Error('This webcam has no autofocus control')
-    const mode = modes.includes('single-shot') ? 'single-shot' : modes.includes('continuous') ? 'continuous' : null
+    const mode = autoFocusMode((track.getCapabilities?.() ?? {}) as Caps)
     if (!mode) throw new Error('This webcam has no autofocus control')
+    if (point && supportsPointsOfInterest(track)) {
+      // Points of interest are normalized on the full (uncropped) frame, same as `point`.
+      const poi = { x: clamp01(point.x), y: clamp01(point.y) }
+      try {
+        await track.applyConstraints({
+          advanced: [{ pointsOfInterest: [poi], focusMode: mode } as unknown as MediaTrackConstraintSet]
+        })
+        return
+      } catch (e) {
+        console.warn('[webcam] pointsOfInterest refused; autofocusing without a point', e)
+      }
+    }
+    // No point support: plain AF (the webcam picks its own area; caps.focusPoint is false for it).
     await track.applyConstraints({ advanced: [{ focusMode: mode } as MediaTrackConstraintSet] })
   }
 
@@ -457,6 +472,30 @@ class WebcamDriver implements CameraDriver {
     await window.mrow.fs.writeFile(req.thumbPath, await scaledJpeg(full, 320, 0.8))
     return { file, previewPath: req.previewPath, thumbPath: req.thumbPath, width: w, height: h, settings }
   }
+}
+
+/** The AF mode to trigger a one-off autofocus with, if the webcam has one. */
+function autoFocusMode(caps: Caps): 'single-shot' | 'continuous' | null {
+  const modes = caps.focusMode
+  if (!Array.isArray(modes)) return null
+  return modes.includes('single-shot') ? 'single-shot' : modes.includes('continuous') ? 'continuous' : null
+}
+
+/** Chromium reports `pointsOfInterest` in the track settings / capabilities only when the device supports it. */
+function supportsPointsOfInterest(track: MediaStreamTrack): boolean {
+  try {
+    const supported = navigator.mediaDevices.getSupportedConstraints() as Record<string, unknown>
+    if (!supported.pointsOfInterest) return false
+    const caps = (track.getCapabilities?.() ?? {}) as Caps
+    const settings = track.getSettings() as Record<string, unknown>
+    return 'pointsOfInterest' in caps || 'pointsOfInterest' in settings
+  } catch {
+    return false
+  }
+}
+
+function clamp01(v: number): number {
+  return Number.isFinite(v) ? Math.max(0, Math.min(1, v)) : 0.5
 }
 
 async function scaledJpeg(src: OffscreenCanvas, longEdge: number, quality: number): Promise<ArrayBuffer> {

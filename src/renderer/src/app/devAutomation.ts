@@ -7,10 +7,13 @@ import { useProjectStore } from '@/state/projectStore'
 import { cameraActions, initCameras } from '@/camera/manager'
 import { useCameraStore } from '@/state/cameraStore'
 import { captureFrame } from '@/state/capture'
-import { addTrack, setActiveTrack, updateOnion, togglePinnedOnion } from '@/state/actions'
+import { addTrack, setActiveTrack, setPlayhead, updateOnion, togglePinnedOnion } from '@/state/actions'
 import { useUiStore } from '@/state/uiStore'
+import { stepFrame } from '@/state/playback'
+import { showPlayhead } from '@/state/viewFollow'
 import { getProject, mutate } from '@/state/projectStore'
 import { activeShot } from '@/state/selectors'
+import { editSplit, splitContext } from '@/state/splitContext'
 import { newId } from '@shared/factory'
 
 type Step =
@@ -28,6 +31,11 @@ type Step =
   | { zoom: number; x?: number; y?: number }
   | { focus: number }
   | { dragTrack: { lane?: number; newTrack?: boolean; x: number; y: number; drop?: boolean } }
+  | { step: number }
+  | { playhead: number }
+  | { select: number[] }
+  | { shiftClick: { x: number; y: number } }
+  | { logState: true }
   | { screenshot: string }
   | { quit: true }
 
@@ -69,14 +77,11 @@ export async function runDevScript(): Promise<void> {
       } else if ('addTrack' in s) addTrack()
       else if ('track' in s) setActiveTrack(activeShot(getProject()).tracks[s.track].id)
       else if ('split' in s) {
-        const shot = activeShot(getProject())
-        mutate('Add split line', (d) => {
-          const sh = d.shots.find((x) => x.id === shot.id)!
-          sh.splitLines.push({ id: newId(), a: s.split.a, b: s.split.b, feather: s.split.feather ?? 0.02 })
-          if (sh.tracks.length > 1) {
-            sh.regions['+'] = sh.tracks[0].id
-            sh.regions['-'] = sh.tracks[1].id
-          }
+        const p = getProject()
+        const ctx = splitContext(p, useUiStore.getState())
+        editSplit(ctx, 'Add split line', (sp) => {
+          sp.lines.push({ id: newId(), a: s.split.a, b: s.split.b, feather: s.split.feather ?? 0.02 })
+          if (ctx.shot.tracks.length > 1) sp.regions = { '+': ctx.shot.tracks[0].id, '-': ctx.shot.tracks[1].id }
         })
       } else if ('onion' in s) updateOnion(s.onion)
       else if ('pinFirst' in s) {
@@ -87,6 +92,23 @@ export async function runDevScript(): Promise<void> {
       else if ('focus' in s) await cameraActions.driveFocus(s.focus)
       else if ('dragTrack' in s) dragTrack(s.dragTrack)
       else if ('ui' in s) useUiStore.getState().set(s.ui)
+      else if ('step' in s) stepFrame(s.step)
+      else if ('playhead' in s) {
+        setPlayhead(s.playhead)
+        showPlayhead()
+      } else if ('select' in s) {
+        const t = activeShot(getProject()).tracks.find((x) => x.id === getProject().session.activeTrackId)
+        useUiStore.getState().set({ selection: s.select.map((i) => t?.frames[i]?.id).filter((x): x is string => !!x) })
+      } else if ('shiftClick' in s) {
+        const stage = document.querySelector('.lv-stage')!.getBoundingClientRect()
+        document.querySelector('.lv')!.dispatchEvent(
+          new MouseEvent('click', { bubbles: true, cancelable: true, shiftKey: true, button: 0, clientX: stage.left + s.shiftClick.x * stage.width, clientY: stage.top + s.shiftClick.y * stage.height })
+        )
+      } else if ('logState' in s) {
+        const p = getProject()
+        const ui = useUiStore.getState()
+        log(`STATE view=${ui.viewMode} playhead=${p.session.playhead} track=${p.session.activeTrackId} splits=${JSON.stringify(activeShot(p).splits.map((k) => ({ f: k.frame, n: k.lines.length, a: k.lines[0]?.a, r: k.regions })))}`)
+      }
       else if ('screenshot' in s) {
         await sleep(400)
         await window.mrow.dev!.screenshot(s.screenshot)

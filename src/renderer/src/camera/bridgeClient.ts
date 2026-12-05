@@ -353,8 +353,8 @@ class BridgeClient implements CameraDriver {
     await this.call('driveFocus', { step })
   }
 
-  async autoFocus(): Promise<void> {
-    await this.call('autoFocus', {})
+  async autoFocus(point?: { x: number; y: number }): Promise<void> {
+    await this.call('autoFocus', point ? { point: { x: point.x, y: point.y } } : {})
   }
 
   capture(req: Parameters<CameraDriver['capture']>[0]): ReturnType<CameraDriver['capture']> {

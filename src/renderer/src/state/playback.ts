@@ -16,6 +16,7 @@ import { useProjectStore } from './projectStore'
 import { activeShot, activeTrack, shotAt } from './selectors'
 import { setActiveShot, setPlayhead } from './actions'
 import { toast, useUiStore, type ViewMode } from './uiStore'
+import { showPlayhead } from './viewFollow'
 
 // ---------------------------------------------------------------- pure timing math
 
@@ -228,7 +229,7 @@ export function stepFrame(delta: number): void {
   const total = projectLength(p)
   const next = Math.max(0, Math.min(total, p.session.playhead + delta))
   setPlayhead(next)
-  useUiStore.getState().set({ viewMode: next >= total ? 'live' : 'frame', previewAssetId: null })
+  showPlayhead()
 }
 
 /** Jumps to the start of the previous / next shot (and makes it active). */
@@ -247,7 +248,7 @@ export function goStart(): void {
   if (isPlaying()) stop()
   if (!project()) return
   setPlayhead(0)
-  useUiStore.getState().set({ viewMode: 'frame', previewAssetId: null })
+  showPlayhead()
 }
 
 export function goEnd(): void {
@@ -255,7 +256,7 @@ export function goEnd(): void {
   const p = project()
   if (!p) return
   setPlayhead(Math.max(0, projectLength(p) - 1))
-  useUiStore.getState().set({ viewMode: 'frame', previewAssetId: null })
+  showPlayhead()
 }
 
 /** Registers playback hotkeys. Mount once (TransportBar does). */

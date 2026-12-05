@@ -38,7 +38,11 @@ public interface ICameraSession : IAsyncDisposable
     Task SetLiveViewZoomAsync(int zoom, NormPoint center);
     /// <summary>-3..-1 near (large..small), 1..3 far (small..large).</summary>
     Task DriveFocusAsync(int step);
-    Task AutoFocusAsync();
+    /// <summary>
+    /// Runs autofocus once. With <paramref name="point"/> (normalized on the full frame), first moves the live view
+    /// AF frame there (drivers with <see cref="CameraCaps.FocusPoint"/>); null = AF wherever the camera's frame is.
+    /// </summary>
+    Task AutoFocusAsync(NormPoint? point = null);
     Task<CaptureResult> CaptureAsync(CaptureRequest req);
 }
 

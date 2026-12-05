@@ -3,7 +3,8 @@
  * Every structural change goes through `mutate` (undoable) with a readable label.
  * Ops also clean up UI references (selection, retake target, preview, onion pins) to things they remove.
  */
-import type { Draft } from 'immer'
+import { current, type Draft } from 'immer'
+import { dropTrackFromSplits } from '@shared/splits'
 import type { FrameAsset, Id, Marker, Project, Shot, StoryboardPin, Track, TrackFrame } from '@shared/project'
 import { MARKER_COLORS } from '@shared/project'
 import { newId } from '@shared/factory'
@@ -322,7 +323,7 @@ export function deleteTrack(trackId: Id, confirm: Confirm = defaultConfirm): boo
   mutate(`Delete ${found.track.name}`, (d) => {
     const shot = d.shots[found.shotIndex]
     shot.tracks.splice(found.trackIndex, 1)
-    for (const key of Object.keys(shot.regions)) if (shot.regions[key] === trackId) delete shot.regions[key]
+    shot.splits = dropTrackFromSplits(current(shot.splits), trackId)
     if (d.session.activeTrackId === trackId) {
       d.session.activeTrackId = shot.tracks[Math.min(found.trackIndex, shot.tracks.length - 1)].id
       d.session.insertIndex = null

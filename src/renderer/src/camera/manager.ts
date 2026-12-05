@@ -58,6 +58,22 @@ function fail(context: string, e: unknown): void {
   toast(msg, 'error')
 }
 
+/** Autofocus failures, phrased for animators (the raw camera error goes to the console / lastError). */
+function afFailed(e: unknown): void {
+  const msg = errMsg(e)
+  console.error('[camera] Autofocus:', msg, e)
+  store().set({ lastError: `Autofocus: ${msg}` })
+  const unsupported = /unknown method|not supported|no autofocus|can't autofocus|can't move its AF point/i.test(msg)
+  toast(
+    unsupported
+      ? /AF point/i.test(msg)
+        ? "This camera can't aim autofocus at a point from the app — use Autofocus without a point, or focus by hand"
+        : "This camera can't autofocus from the app — set the lens to AF, or focus by hand"
+      : `Autofocus didn't lock — check the lens is set to AF and there's enough light and detail there (${msg})`,
+    'error'
+  )
+}
+
 function readLastId(): string | null {
   try {
     return localStorage.getItem(LAST_CAMERA_KEY)
@@ -385,17 +401,33 @@ export const cameraActions = {
     await driveFocusStep(step)
   },
 
-  async autoFocus(): Promise<void> {
+  /**
+   * Runs autofocus once. `point` = normalized point on the FULL camera frame (e.g. Shift+click on live view):
+   * cameras with caps.focusPoint move their AF frame there first; others autofocus where they normally would.
+   */
+  async autoFocus(point?: { x: number; y: number }): Promise<void> {
     const d = current
     if (!d) return
+    const p =
+      point && Number.isFinite(point.x) && Number.isFinite(point.y)
+        ? { x: Math.max(0, Math.min(1, point.x)), y: Math.max(0, Math.min(1, point.y)) }
+        : undefined
     const gen = generation
     await enqueueFocus(async () => {
       if (gen !== generation) return
       try {
-        await d.autoFocus()
+        await d.autoFocus(p)
         useLensStore.getState().set({ steps: null })
+        if (gen !== generation || !p) return
+        // The camera's AF frame (= its live view zoom box on EOS) now sits on the point: zoom in there next.
+        // Zoomed in, camera-side zoom has recentered on it; a webcam's digital crop has not moved.
+        const s = store()
+        if (s.connected?.caps.focusPoint && (s.lvZoom <= 1 || d !== webcamDriver)) {
+          store().set({ lvZoomCenter: clampCenter(p, s.lvZoom) })
+        }
       } catch (e) {
-        fail('Autofocus', e)
+        if (gen !== generation) return
+        afFailed(e)
       }
     })
   },

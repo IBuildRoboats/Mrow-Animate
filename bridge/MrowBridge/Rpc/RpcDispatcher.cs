@@ -193,8 +193,17 @@ public sealed class RpcDispatcher
             }
 
             case "autoFocus":
-                await Session().AutoFocusAsync().ConfigureAwait(false);
+            {
+                NormPoint? point = null;
+                if (p.ValueKind == JsonValueKind.Object && p.TryGetProperty("point", out var pt) && pt.ValueKind == JsonValueKind.Object)
+                {
+                    var (px, py) = (Num(pt, "x"), Num(pt, "y"));
+                    if (!double.IsFinite(px) || !double.IsFinite(py)) throw new BridgeException("autoFocus point must be finite");
+                    point = new NormPoint(Math.Clamp(px, 0, 1), Math.Clamp(py, 0, 1));
+                }
+                await Session().AutoFocusAsync(point).ConfigureAwait(false);
                 return null;
+            }
 
             case "capture":
             {

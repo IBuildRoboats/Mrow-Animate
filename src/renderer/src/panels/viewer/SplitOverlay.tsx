@@ -8,7 +8,7 @@ import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, ty
 import type { Id, Shot, SplitLine } from '@shared/project'
 import { regionKey } from '@shared/project'
 import { newId } from '@shared/factory'
-import { mutate } from '@/state/projectStore'
+import { editSplit, splitScopeLabel, type SplitContext } from '@/state/splitContext'
 import { useUiStore } from '@/state/uiStore'
 import { Button } from '@/ui/primitives'
 import { useHotkey } from '@/app/hotkeys'
@@ -40,22 +40,15 @@ interface Drag {
 const NEW_LINE_X = [0.5, 0.3, 0.7, 0.2, 0.8, 0.4, 0.6, 0.1]
 const MAX_FEATHER = 0.1
 
-function updateShot(shotId: Id, label: string, fn: (s: Shot) => void): void {
-  mutate(label, (d) => {
-    const s = d.shots.find((x) => x.id === shotId)
-    if (s) fn(s as Shot)
-  })
-}
-
-export function addSplitLine(shot: Shot): Id {
+export function addSplitLine(ctx: SplitContext): Id {
   const id = newId()
-  const x = NEW_LINE_X[shot.splitLines.length % NEW_LINE_X.length]
-  updateShot(shot.id, 'Add split line', (s) => {
-    const first = s.splitLines.length === 0
-    s.splitLines.push({ id, a: { x: x + 0.05, y: 0 }, b: { x: x - 0.05, y: 1 }, feather: 0 })
-    if (first && Object.keys(s.regions).length === 0 && s.tracks.length > 1) {
+  const x = NEW_LINE_X[ctx.split.lines.length % NEW_LINE_X.length]
+  editSplit(ctx, 'Add split line', (s) => {
+    const first = s.lines.length === 0
+    s.lines.push({ id, a: { x: x + 0.05, y: 0 }, b: { x: x - 0.05, y: 1 }, feather: 0 })
+    if (first && Object.keys(s.regions).length === 0 && ctx.shot.tracks.length > 1) {
       // Left of a top->bottom line is '+': Track 1 left, Track 2 right (like the mockup).
-      s.regions = { '+': s.tracks[0].id, '-': s.tracks[1].id }
+      s.regions = { '+': ctx.shot.tracks[0].id, '-': ctx.shot.tracks[1].id }
     } else {
       s.regions = regionsAfterAddLine(s.regions)
     }
@@ -63,12 +56,12 @@ export function addSplitLine(shot: Shot): Id {
   return id
 }
 
-export function deleteSplitLine(shot: Shot, lineId: Id): void {
-  const index = shot.splitLines.findIndex((l) => l.id === lineId)
+export function deleteSplitLine(ctx: SplitContext, lineId: Id): void {
+  const index = ctx.split.lines.findIndex((l) => l.id === lineId)
   if (index < 0) return
-  updateShot(shot.id, 'Delete split line', (s) => {
-    s.splitLines.splice(index, 1)
-    s.regions = s.splitLines.length ? regionsAfterRemoveLine(s.regions, index) : {}
+  editSplit(ctx, 'Delete split line', (s) => {
+    s.lines.splice(index, 1)
+    s.regions = s.lines.length ? regionsAfterRemoveLine(s.regions, index) : {}
   })
 }
 
@@ -86,7 +79,7 @@ function topAt(poly: Pt[], cx: number): number {
 }
 
 export function SplitOverlay(props: {
-  shot: Shot
+  ctx: SplitContext
   activeTrackId: Id | null
   W: number
   H: number
@@ -94,7 +87,9 @@ export function SplitOverlay(props: {
   zr: Rect | null
   editing: boolean
 }): ReactNode {
-  const { shot, W, H, zr } = props
+  const { ctx, W, H, zr } = props
+  const shot = ctx.shot
+  const split = ctx.split
   const selectedId = useViewerStore((s) => s.selectedLineId)
   const setViewer = useViewerStore((s) => s.set)
   const [draft, setDraft] = useState<SplitLine[] | null>(null)
@@ -111,13 +106,13 @@ export function SplitOverlay(props: {
     setMenu(null)
   }, [shot.id])
   useEffect(() => {
-    if (selectedId && !shot.splitLines.some((l) => l.id === selectedId)) setViewer({ selectedLineId: null })
-  }, [shot.splitLines, selectedId, setViewer])
+    if (selectedId && !split.lines.some((l) => l.id === selectedId)) setViewer({ selectedLineId: null })
+  }, [split.lines, selectedId, setViewer])
   useEffect(() => {
     if (!canEdit) setMenu(null)
   }, [canEdit])
 
-  let lines = draft ?? shot.splitLines
+  let lines = draft ?? split.lines
   if (featherDraft !== null && selectedId)
     lines = lines.map((l) => (l.id === selectedId ? { ...l, feather: featherDraft } : l))
   const selected = lines.find((l) => l.id === selectedId) ?? null
@@ -166,7 +161,7 @@ export function SplitOverlay(props: {
       b = { x: o.b.x + dx, y: o.b.y + dy }
     }
     if (Math.hypot((a.x - b.x) * aspect, a.y - b.y) < 0.02) return // keep the line non-degenerate
-    setDraft(shot.splitLines.map((l) => (l.id === d.id ? { ...l, a, b } : l)))
+    setDraft(split.lines.map((l) => (l.id === d.id ? { ...l, a, b } : l)))
   }
 
   const onPointerUp = (e: ReactPointerEvent<SVGSVGElement>): void => {
@@ -176,9 +171,9 @@ export function SplitOverlay(props: {
     if (d.kind === 'bg') {
       if (!d.moved) {
         setViewer({ selectedLineId: null })
-        if (shot.splitLines.length) {
+        if (split.lines.length) {
           const p = norm(e)
-          setMenu({ x: p.x * W, y: p.y * H, key: regionKey(shot.splitLines, p) })
+          setMenu({ x: p.x * W, y: p.y * H, key: regionKey(split.lines, p) })
         }
       }
       return
@@ -186,8 +181,8 @@ export function SplitOverlay(props: {
     if (d.moved && draft && d.id) {
       const moved = draft.find((l) => l.id === d.id)
       if (moved)
-        updateShot(shot.id, 'Move split line', (s) => {
-          const l = s.splitLines.find((x) => x.id === d.id)
+        editSplit(ctx, 'Move split line', (s) => {
+          const l = s.lines.find((x) => x.id === d.id)
           if (l) {
             l.a = { ...moved.a }
             l.b = { ...moved.b }
@@ -200,15 +195,15 @@ export function SplitOverlay(props: {
   const commitFeather = (): void => {
     if (featherDraft === null || !selectedId) return
     const v = featherDraft
-    updateShot(shot.id, 'Split feather', (s) => {
-      const l = s.splitLines.find((x) => x.id === selectedId)
+    editSplit(ctx, 'Split feather', (s) => {
+      const l = s.lines.find((x) => x.id === selectedId)
       if (l) l.feather = v
     })
     setFeatherDraft(null)
   }
 
   const assign = (key: string, trackId: Id): void => {
-    updateShot(shot.id, 'Assign split region', (s) => {
+    editSplit(ctx, 'Assign split region', (s) => {
       s.regions[key] = trackId
     })
     setMenu(null)
@@ -221,7 +216,7 @@ export function SplitOverlay(props: {
   const labels: ReactNode[] = []
   if (lines.length) {
     for (const r of regions) {
-      const track = regionTrack(shot, r.key)
+      const track = regionTrack(shot, split.regions, r.key)
       const pts = r.poly.map(toPx)
       regionEls.push(
         <polygon
@@ -337,20 +332,23 @@ export function SplitOverlay(props: {
       </svg>
       {labels}
       {angleLabel}
-      {canEdit && <SplitEditKeys shot={shot} closeMenu={menu ? () => setMenu(null) : null} />}
+      {canEdit && <SplitEditKeys ctx={ctx} closeMenu={menu ? () => setMenu(null) : null} />}
       {canEdit && (
         <div className="lv-editbar" onPointerDown={(e) => e.stopPropagation()}>
           <span className="lbl">
-            Split lines · {shot.splitLines.length}
+            Split lines · {split.lines.length}
           </span>
-          <Button size="sm" onClick={() => setViewer({ selectedLineId: addSplitLine(shot) })} title="Add a split line">
+          <span className="lbl lv-split-scope" title="Edits apply only to these frames. Select frames in the timeline (Shift/Ctrl-click) to edit several at once.">
+            Editing {splitScopeLabel(ctx)}
+          </span>
+          <Button size="sm" onClick={() => setViewer({ selectedLineId: addSplitLine(ctx) })} title="Add a split line">
             Add line
           </Button>
           <Button
             size="sm"
             variant="ghost"
             disabled={!selected}
-            onClick={() => selected && deleteSplitLine(shot, selected.id)}
+            onClick={() => selected && deleteSplitLine(ctx, selected.id)}
             title="Delete the selected line (Del)"
           >
             Delete
@@ -386,7 +384,7 @@ export function SplitOverlay(props: {
           y={menu.y}
           W={W}
           H={H}
-          current={regionTrack(shot, menu.key).id}
+          current={regionTrack(shot, split.regions, menu.key).id}
           onPick={(id) => assign(menu.key, id)}
           onClose={() => setMenu(null)}
         />
@@ -395,16 +393,16 @@ export function SplitOverlay(props: {
   )
 }
 
-function SplitEditKeys(props: { shot: Shot; closeMenu: (() => void) | null }): ReactNode {
+function SplitEditKeys(props: { ctx: SplitContext; closeMenu: (() => void) | null }): ReactNode {
   useHotkey('Delete', 'Delete selected split line', () => {
     const id = useViewerStore.getState().selectedLineId
     if (!id) return false
-    deleteSplitLine(props.shot, id)
+    deleteSplitLine(props.ctx, id)
   })
   useHotkey('Backspace', 'Delete selected split line', () => {
     const id = useViewerStore.getState().selectedLineId
     if (!id) return false
-    deleteSplitLine(props.shot, id)
+    deleteSplitLine(props.ctx, id)
   })
   useHotkey('Escape', 'Leave split-line editing', () => {
     if (props.closeMenu) props.closeMenu()

@@ -25,7 +25,8 @@ export interface CameraDriver {
   stopLiveView(): Promise<void>
   setLiveViewZoom(zoom: number, center: { x: number; y: number }): Promise<void>
   driveFocus(step: number): Promise<void>
-  autoFocus(): Promise<void>
+  /** Runs AF once; `point` (normalized, full frame) first moves the AF frame there when the camera can. */
+  autoFocus(point?: { x: number; y: number }): Promise<void>
   capture(req: CaptureRequest): Promise<CaptureResult>
   /** Subscribe to driver events (property changes, disconnects, camera list changes). */
   on(handler: (e: CameraDriverEvent) => void): () => void

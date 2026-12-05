@@ -225,14 +225,14 @@ describe('shots & tracks', () => {
   it('deletes tracks and their region assignments', () => {
     useProjectStore.setState((s) => {
       const p = structuredClone(s.project!)
-      p.shots[0].regions = { '+': p.shots[0].tracks[1].id, '-': p.shots[0].tracks[0].id }
+      p.shots[0].splits = [{ frame: 0, lines: [], regions: { '+': p.shots[0].tracks[1].id, '-': p.shots[0].tracks[0].id } }]
       p.session.activeTrackId = p.shots[0].tracks[1].id
       return { project: p }
     })
     const t2 = getProject().shots[0].tracks[1].id
     expect(deleteTrack(t2, () => true)).toBe(true)
     expect(getProject().shots[0].tracks).toHaveLength(1)
-    expect(getProject().shots[0].regions).toEqual({ '-': getProject().shots[0].tracks[0].id })
+    expect(getProject().shots[0].splits[0].regions).toEqual({ '-': getProject().shots[0].tracks[0].id })
     expect(getProject().session.activeTrackId).toBe(getProject().shots[0].tracks[0].id)
     expect(deleteTrack(getProject().shots[0].tracks[0].id, () => true)).toBe(false)
   })

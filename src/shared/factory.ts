@@ -6,6 +6,7 @@ import {
   defaultSession,
   type Project,
   type Shot,
+  type SplitLine,
   type Track
 } from './project'
 
@@ -23,7 +24,7 @@ export function newTrack(index: number): Track {
 }
 
 export function newShot(index: number): Shot {
-  return { id: newId(), name: `Shot ${index + 1}`, tracks: [newTrack(0)], splitLines: [], regions: {} }
+  return { id: newId(), name: `Shot ${index + 1}`, tracks: [newTrack(0)], splits: [] }
 }
 
 export function newProject(name: string): Project {
@@ -70,6 +71,13 @@ export function migrateProject(raw: unknown): Project {
   merged.session.onion = { ...defaultSession().onion, ...(p.session?.onion ?? {}) }
   merged.session.guides = { ...defaultSession().guides, ...(p.session?.guides ?? {}) }
   if (!merged.shots?.length) merged.shots = base.shots
+  // v1 projects stored one split per shot (splitLines + regions): it becomes the split of every frame.
+  merged.shots = merged.shots.map((s) => {
+    const old = s as Shot & { splitLines?: SplitLine[]; regions?: Record<string, string> }
+    if (Array.isArray(old.splits)) return s
+    const { splitLines, regions, ...rest } = old
+    return { ...rest, splits: splitLines?.length ? [{ frame: 0, lines: splitLines, regions: regions ?? {} }] : [] }
+  })
   if (!merged.session.activeShotId || !merged.shots.some((s) => s.id === merged.session.activeShotId)) {
     merged.session.activeShotId = merged.shots[0].id
     merged.session.activeTrackId = merged.shots[0].tracks[0]?.id ?? null

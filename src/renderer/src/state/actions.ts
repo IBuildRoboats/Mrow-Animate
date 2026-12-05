@@ -1,5 +1,6 @@
 /** Core project actions shared by several panels. Panel-specific edit ops live next to their panel. */
-import type { Draft } from 'immer'
+import { current, type Draft } from 'immer'
+import { scaleSplits } from '@shared/splits'
 import type { FrameAsset, GuideSettings, Id, OnionSettings, Project, Shot } from '@shared/project'
 import { shotStarts } from '@shared/project'
 import { newId, newShot, newTrack } from '@shared/factory'
@@ -99,7 +100,10 @@ export function setFps(fps: number): void {
     const ratio = fps / d.fps
     if (ratio === 1) return
     for (const s of d.shots)
+    {
       for (const t of s.tracks) for (const f of t.frames) f.hold = Math.max(1, Math.round(f.hold * ratio))
+      s.splits = scaleSplits(current(s.splits), ratio)
+    }
     d.session.playhead = Math.round(d.session.playhead * ratio)
     d.fps = fps
   })

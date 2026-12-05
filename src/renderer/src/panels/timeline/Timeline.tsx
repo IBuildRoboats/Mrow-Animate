@@ -15,6 +15,7 @@ import { absPath, getProject, useProjectStore } from '@/state/projectStore'
 import { formatTimecode, locateFrame, onionLayers, shotAt } from '@/state/selectors'
 import { addShot, addTrack, setActiveTrack, setInsertIndex, setPlayhead, togglePinnedOnion } from '@/state/actions'
 import { toast, useUiStore, type LibraryTab } from '@/state/uiStore'
+import { showPlayhead } from '@/state/viewFollow'
 import {
   addMarker,
   addStoryboardPin,
@@ -284,6 +285,7 @@ export function Timeline(): ReactNode {
         const ui = useUiStore.getState()
         const loc = locateFrame(p, id)
         if (!loc) return
+        if (p.session.activeTrackId !== loc.track.id) setActiveTrack(loc.track.id)
         if (e.shiftKey && anchorRef.current) {
           const a = locateFrame(p, anchorRef.current)
           if (a && a.track.id === loc.track.id) {
@@ -291,6 +293,7 @@ export function Timeline(): ReactNode {
             const range = loc.track.frames.slice(lo, hi + 1).map((f) => f.id)
             ui.set({ selection: [a.frame.id, ...range.filter((x) => x !== a.frame.id)] })
             setPlayhead(loc.start)
+            showPlayhead()
             return
           }
         }
@@ -301,6 +304,7 @@ export function Timeline(): ReactNode {
         }
         anchorRef.current = id
         setPlayhead(loc.start)
+        showPlayhead()
       },
 
       frameMenu(id, e) {
@@ -393,11 +397,16 @@ export function Timeline(): ReactNode {
         togglePinnedOnion(assetId)
       },
 
-      laneClick(_laneIndex, e) {
+      laneClick(laneIndex, e) {
         const r = e.currentTarget.getBoundingClientRect()
         const f = Math.floor((e.clientX - r.left) / ppfRef.current)
         useUiStore.getState().set({ selection: [] })
+        // Clicking a lane makes its track the working track (in the shot under the click).
+        const p = getProject()
+        const track = p.shots[shotAt(p, f).shotIndex]?.tracks[laneIndex]
+        if (track && track.id !== p.session.activeTrackId) setActiveTrack(track.id)
         setPlayhead(f)
+        showPlayhead()
       },
 
       laneDragOver(laneIndex, e) {
@@ -543,11 +552,9 @@ export function Timeline(): ReactNode {
   )
 
   const onScrub = useCallback((frame: number, first: boolean) => {
-    if (first) {
-      if (isPlaying()) stop()
-      useUiStore.getState().set({ viewMode: 'frame', previewAssetId: null })
-    }
+    if (first && isPlaying()) stop()
     setPlayhead(frame)
+    showPlayhead()
   }, [])
 
   // ------------------------------------------------------------ hotkeys

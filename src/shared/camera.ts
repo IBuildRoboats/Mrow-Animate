@@ -23,6 +23,8 @@ export interface CameraCaps {
   /** Can write captures directly to disk (vs. grabbing a frame). */
   capture: boolean
   settings: boolean
+  /** autoFocus accepts a point: the camera moves its live view AF frame there first. */
+  focusPoint?: boolean
 }
 
 export type PropertyGroup = 'exposure' | 'image' | 'focus' | 'drive' | 'other'
@@ -96,8 +98,11 @@ export interface BridgeMethods {
   setLiveViewZoom: { params: { zoom: number; center: { x: number; y: number } }; result: null }
   /** step: -3..-1 near (large..small), 1..3 far (small..large). */
   driveFocus: { params: { step: number }; result: null }
-  /** Run camera autofocus once (if supported). */
-  autoFocus: { params: {}; result: null }
+  /**
+   * Run camera autofocus once (if supported). `point` = normalized point on the FULL frame to aim the live view
+   * AF frame at first (caps.focusPoint); without it the camera uses its current AF frame.
+   */
+  autoFocus: { params: { point?: { x: number; y: number } }; result: null }
   capture: { params: CaptureRequest; result: CaptureResult }
 }
 

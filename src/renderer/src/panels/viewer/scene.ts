@@ -2,6 +2,7 @@
 import type { FrameAsset, OnionSettings, Project, Shot, SplitLine, Track } from '@shared/project'
 import { frameIndexAt, frameStarts, shotLength, trackLength } from '@shared/project'
 import { PROP, type CameraProperty } from '@shared/camera'
+import { splitAt, type SplitState } from '@shared/splits'
 import { activeShot, activeTrack, shotAt } from '@/state/selectors'
 import { regionPolygons, type RegionPoly } from '@/gl/math'
 import type { FramesInput } from '@/gl/compositor'
@@ -19,8 +20,8 @@ export function shotRegions(lines: SplitLine[]): RegionPoly[] {
 }
 
 /** Track a region is assigned to, else Track 1. */
-export function regionTrack(shot: Shot, key: string): Track {
-  const id = shot.regions[key]
+export function regionTrack(shot: Shot, regions: Record<string, string>, key: string): Track {
+  const id = regions[key]
   const t = id ? shot.tracks.find((x) => x.id === id) : undefined
   return t ?? shot.tracks[0]
 }
@@ -30,12 +31,12 @@ export function trackShortName(shot: Shot, track: Track): string {
 }
 
 /** "T1 | T2" — tracks used by the regions, left to right. */
-export function splitReadout(shot: Shot): string {
-  if (!shot.splitLines.length) return 'Off'
-  const regions = [...shotRegions(shot.splitLines)].sort((a, b) => a.centroid.x - b.centroid.x)
+export function splitReadout(shot: Shot, split: SplitState): string {
+  if (!split.lines.length) return 'Off'
+  const regions = [...shotRegions(split.lines)].sort((a, b) => a.centroid.x - b.centroid.x)
   const names: string[] = []
   for (const r of regions) {
-    const n = trackShortName(shot, regionTrack(shot, r.key))
+    const n = trackShortName(shot, regionTrack(shot, split.regions, r.key))
     if (!names.includes(n)) names.push(n)
   }
   return names.join(' | ')
@@ -68,13 +69,14 @@ export function frameSceneAt(p: Project, playhead: number, previewAssetId: strin
     if (!a) return null
     return single(a, shotIndex, inShot, shot.id === p.session.activeShotId ? activeTrack(p) : t1)
   }
-  const hasSplit = shot.splitLines.length > 0 && Object.keys(shot.regions).length > 0
+  const split = splitAt(shot.splits, inShot)
+  const hasSplit = split.lines.length > 0 && Object.keys(split.regions).length > 0
   if (hasSplit) {
     const assets: FrameAsset[] = []
     const regions: FramesInput['regions'] = []
     const fallback = assetAt(p, t1, inShot) ?? shot.tracks.map((t) => assetAt(p, t, inShot)).find(Boolean)
-    for (const r of shotRegions(shot.splitLines)) {
-      const t = regionTrack(shot, r.key)
+    for (const r of shotRegions(split.lines)) {
+      const t = regionTrack(shot, split.regions, r.key)
       const a = (t.visible ? assetAt(p, t, inShot) : undefined) ?? fallback
       if (!a) continue
       let idx = assets.indexOf(a)
@@ -83,7 +85,7 @@ export function frameSceneAt(p: Project, playhead: number, previewAssetId: strin
     }
     if (!assets.length) return null
     if (assets.length === 1) return single(assets[0], shotIndex, inShot, t1)
-    const lines = shot.splitLines.map((l) => ({ a: l.a, b: l.b, feather: l.feather }))
+    const lines = split.lines.map((l) => ({ a: l.a, b: l.b, feather: l.feather }))
     return { assets, regions, lines, aspect: aspectOf(assets[0]), shotIndex, inShot, track: t1 }
   }
   const track = shot.id === p.session.activeShotId ? activeTrack(p) : t1

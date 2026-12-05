@@ -12,6 +12,8 @@ public sealed class CameraCaps
     public bool FocusDrive { get; set; }
     public bool Capture { get; set; }
     public bool Settings { get; set; }
+    /// <summary>autoFocus can take a point: the driver moves the live view AF frame there first.</summary>
+    public bool FocusPoint { get; set; }
 }
 
 public sealed class CameraInfo

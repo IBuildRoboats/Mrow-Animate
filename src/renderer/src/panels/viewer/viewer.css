@@ -432,3 +432,21 @@
   font-size: var(--fs-sm);
   color: var(--text-2);
 }
+
+/* Shift+click autofocus target */
+.lv-stage > .lv-afmark {
+  position: absolute;
+  width: 56px;
+  height: 40px;
+  margin: -20px 0 0 -28px;
+  border: 2px solid var(--accent);
+  border-radius: 3px;
+  pointer-events: none;
+  animation: lv-afmark 1.6s ease-out forwards;
+}
+@keyframes lv-afmark {
+  0% { transform: scale(1.6); opacity: 0; }
+  15% { transform: scale(1); opacity: 1; }
+  75% { opacity: 1; }
+  100% { opacity: 0; }
+}

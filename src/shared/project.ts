@@ -8,6 +8,8 @@
  *   so they keep real-time sync when fps changes.
  */
 
+import type { SplitKey } from './splits'
+
 export type Id = string
 
 export const PROJECT_FILE = 'project.mrow.json'
@@ -64,12 +66,11 @@ export interface Shot {
   id: Id
   name: string
   tracks: Track[]
-  splitLines: SplitLine[]
   /**
-   * Region -> track assignment. A region is identified by its side-of-line signature:
-   * one char per split line in order, '+' or '-' (see `regionKey`).
+   * Per-frame split lines + region->track maps, as keys sorted by position (see shared/splits.ts).
+   * A region is identified by its side-of-line signature (see `regionKey`).
    */
-  regions: Record<string, Id>
+  splits: SplitKey[]
 }
 
 export interface Track {
