@@ -11,7 +11,8 @@
     "typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json",
     "bridge:build": "dotnet build bridge/MrowBridge/MrowBridge.csproj -c Debug",
     "test": "vitest run",
-    "postinstall": "node node_modules/electron/install.js"
+    "postinstall": "node node_modules/electron/install.js",
+    "predev": "npm run bridge:build"
   },
   "dependencies": {
     "immer": "^11.2.14",

@@ -3,18 +3,20 @@ using System.Text;
 using MrowBridge;
 using MrowBridge.Drivers;
 using MrowBridge.Drivers.Canon;
+using MrowBridge.Drivers.GPhoto2;
 using MrowBridge.Drivers.Simulated;
 using MrowBridge.Rpc;
 using MrowBridge.Server;
 
 // Mrow Animate camera bridge.
-//   MrowBridge.exe --port 0 --token <hex> [--no-canon] [--no-stdin-watch]
+//   MrowBridge.exe --port 0 --token <hex> [--no-canon] [--no-gphoto2] [--no-stdin-watch]
 // Prints exactly one line to stdout once listening: {"event":"ready","port":N}. Logs go to stderr.
 // Exits when stdin closes (the Electron parent died) or on Ctrl+C.
 
 var port = 0;
 string? token = null;
 var enableCanon = true;
+var enableGphoto2 = true;
 var watchStdin = true;
 for (var i = 0; i < args.Length; i++)
 {
@@ -28,6 +30,9 @@ for (var i = 0; i < args.Length; i++)
             break;
         case "--no-canon":
             enableCanon = false;
+            break;
+        case "--no-gphoto2":
+            enableGphoto2 = false;
             break;
         case "--no-stdin-watch":
             watchStdin = false;
@@ -55,6 +60,7 @@ Console.CancelKeyPress += (_, e) =>
 var registry = new DriverRegistry();
 registry.Add(new SimulatedDriver());
 if (enableCanon) registry.Add(new CanonDriver());
+if (enableGphoto2) registry.Add(new GPhoto2Driver());
 
 var dispatcher = new RpcDispatcher(registry);
 var server = new WebSocketServer(port, token) { OnClient = dispatcher.HandleClientAsync };

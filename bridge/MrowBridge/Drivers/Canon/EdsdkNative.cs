@@ -19,9 +19,6 @@ internal static class Eds
 
     // ------------------------------------------------------------------ DLL discovery
 
-    private static string? _loadedFrom;
-    private static bool _resolverInstalled;
-
     /// <summary>
     /// Finds EDSDK.dll: $MROW_EDSDK_DIR, bridge/vendor/EDSDK/Dll, bridge/vendor/EDSDK, next to the exe.
     /// Returns the directory or null. Also installs the DllImport resolver so [DllImport("EDSDK")] binds to it.
@@ -48,19 +45,7 @@ internal static class Eds
         return candidates.FirstOrDefault(d => File.Exists(Path.Combine(d, "EDSDK.dll")));
     }
 
-    /// <summary>Walks up from the exe directory looking for the repo's bridge/ folder (dev layout).</summary>
-    private static string? FindBridgeDir()
-    {
-        var dir = new DirectoryInfo(AppContext.BaseDirectory);
-        for (var i = 0; i < 8 && dir != null; i++, dir = dir.Parent)
-        {
-            if (dir.Name.Equals("bridge", StringComparison.OrdinalIgnoreCase) && Directory.Exists(Path.Combine(dir.FullName, "MrowBridge")))
-                return dir.FullName;
-            var nested = Path.Combine(dir.FullName, "bridge");
-            if (Directory.Exists(Path.Combine(nested, "MrowBridge"))) return nested;
-        }
-        return null;
-    }
+    private static string? FindBridgeDir() => NativeLibs.FindBridgeDir();
 
     /// <summary>Loads EdsImage.dll then EDSDK.dll from <paramref name="dir"/> and routes [DllImport("EDSDK")] there.</summary>
     public static void Load(string dir)
@@ -69,13 +54,8 @@ internal static class Eds
         var edsImage = Path.Combine(dir, "EdsImage.dll");
         if (File.Exists(edsImage)) NativeLibrary.Load(edsImage);
         var main = NativeLibrary.Load(Path.Combine(dir, "EDSDK.dll"));
-        _loadedFrom = dir;
-        if (!_resolverInstalled)
-        {
-            NativeLibrary.SetDllImportResolver(Assembly.GetExecutingAssembly(), (name, _, _) =>
-                name == Dll && _loadedFrom != null ? main : IntPtr.Zero);
-            _resolverInstalled = true;
-        }
+        // One resolver per assembly: shared with the other native drivers (gphoto2).
+        NativeLibs.Register(Dll, main);
     }
 
     // ------------------------------------------------------------------ errors

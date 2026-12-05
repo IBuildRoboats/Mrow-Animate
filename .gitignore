@@ -7,3 +7,4 @@ bridge/**/obj/
 bridge/vendor/EDSDK*/
 .vs/
 .env
+bridge/vendor/gphoto2/

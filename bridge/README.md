@@ -24,6 +24,7 @@ bridge/MrowBridge/bin/Debug/net8.0/MrowBridge.exe --port 5555 --token dev --no-s
 | `--port N` | Port to listen on (127.0.0.1 only). `0` picks a free port. |
 | `--token T` | Clients must connect with `?token=T`. If you leave it out, any local client is accepted (for development only). |
 | `--no-canon` | Don't try to load the Canon EDSDK. |
+| `--no-gphoto2` | Don't try to load libgphoto2. |
 | `--no-stdin-watch` | Don't exit when stdin closes. Use this when running it from a terminal. |
 
 Once it is listening, the bridge prints exactly one line to stdout: `{"event":"ready","port":N}`. All logs go to
@@ -53,10 +54,13 @@ MrowBridge/
   Server/ClientConnection.cs single sender loop, text queue + latest-frame slot
   Rpc/RpcDispatcher.cs       JSON-RPC methods, session lifecycle, events
   Drivers/ICameraDriver.cs   ICameraDriver / ICameraSession / ISessionSink
-  Drivers/DriverRegistry.cs  merges listCameras across drivers, routes ids by prefix ("sim:", "canon:")
+  Drivers/DriverRegistry.cs  merges listCameras across drivers, routes ids by prefix ("sim:", "canon:", "gphoto2:")
   Drivers/ValueTables.cs     shared ISO / aperture / shutter / exposure-comp tables (semantic values)
   Drivers/Simulated/         always-available "Simulated Camera" (sim:0)
+  Drivers/NativeLibs.cs      the one DllImport resolver shared by the native drivers
   Drivers/Canon/             Canon EDSDK driver (EdsdkNative, EdsThread, CanonTables, CanonDriver)
+  Drivers/GPhoto2/           libgphoto2 driver (GpNative, GpThread, GpTables, GPhoto2Driver, GpSession)
+scripts/vendor-gphoto2.ps1   copies a libgphoto2 runtime from MSYS2 into vendor/gphoto2
   Imaging/                   SkiaSharp previews/thumbs, JPEG marker walker, embedded-JPEG-from-RAW extraction
 ```
 
@@ -130,13 +134,91 @@ hardware):
 - Exposure-comp values are the low byte of the property.
 - Camera ids are `canon:<index>`, re-matched by port name when connecting.
 
+## gphoto2 (libgphoto2)
+
+Covers most PTP cameras, including Canon EOS bodies without the Canon SDK (tested on an EOS 800D / Rebel T7i with
+libgphoto2 2.5.34). Camera ids are `gphoto2:<port>`, for example `gphoto2:usb:002,008`.
+
+### Setup on Windows
+
+1. Install libgphoto2 in MSYS2 (UCRT64): `pacman -S mingw-w64-ucrt-x86_64-libgphoto2` (the `gphoto2` CLI package
+   is handy for exploring: `gphoto2 --auto-detect`, `--list-all-config`).
+2. Replace the camera's Windows driver with **WinUSB** using [Zadig](https://zadig.akeo.ie) (Options → List All
+   Devices, pick the camera, e.g. USB ID 04A9 32C9, choose WinUSB). libusb can't open the camera otherwise. This also
+   hides the camera from Windows Photos/Explorer and from Canon's EDSDK; to undo it, uninstall the device in Device
+   Manager with "delete the driver" ticked.
+3. Optional: run `powershell -ExecutionPolicy Bypass -File bridge/scripts/vendor-gphoto2.ps1`. It copies a
+   self-contained runtime (about 20 MB) into `bridge/vendor/gphoto2/`: `bin/` holds libgphoto2 and every DLL it,
+   the camlibs and the iolibs import (found by walking the PE import tables), `camlibs/` holds all camera drivers
+   (`-Camlibs ptp2,canon` for a subset), `iolibs/` holds usb1, ptpip and disk, and `licenses/` + `NOTICE.txt` hold
+   the LGPL and other package licenses. The folder is gitignored.
+
+The driver looks for the runtime in this order:
+
+1. `$MROW_GPHOTO2_DIR`: either the vendor layout (`bin/`, `camlibs/`, `iolibs/`) or an MSYS2 prefix
+2. `bridge/vendor/gphoto2`
+3. `gphoto2/` next to the exe
+4. `C:\msys64\ucrt64` (`bin/`, `lib/libgphoto2/<newest ver>/`, `lib/libgphoto2_port/<newest ver>/`)
+
+The MSYS2 build has its camlib/iolib paths baked in from the build machine (`D:/M/msys64/...`), so the driver always
+sets **CAMLIBS** and **IOLIBS**. libgphoto2 reads them with the CRT's `getenv`, which doesn't see
+`SetEnvironmentVariable` once the CRT has started, so they are also set with `_putenv_s` in `ucrtbase.dll` (the CRT the
+UCRT64 DLLs use). The `bin` directory goes on the DLL search path (`SetDllDirectory` + `PATH`) so the camlibs find
+their own dependencies. The driver checks that camlibs and iolibs actually loaded. If they didn't, or no runtime was
+found, it reports itself unavailable with the reason and the bridge keeps working.
+
+### How the gphoto2 driver works
+
+- **One thread** owns libgphoto2 (it is not thread-safe). Queued commands always run first. When the queue is empty
+  the thread pulls live view frames, drains camera events, or polls for cameras.
+- **Discovery** works like `gp_camera_autodetect` but reuses the loaded abilities list. It runs on every
+  `listCameras` and every 3 s while no gphoto2 camera is open, and raises `cameraListChanged` when the set changes.
+  While a camera is open, the list is not re-scanned.
+- **Connect** opens the camera, then sets `capturetarget = Internal RAM`, so shots are downloaded from the camera's
+  RAM and never written to or deleted from the card. No other setting is changed. Caps come from the config:
+  zoom needs `eoszoom` and focus drive needs `manualfocusdrive`.
+- **Properties**: gphoto2 widgets are mapped onto the shared ids and value strings, so presets and the project
+  capture format carry across drivers. For example `shutterspeed` "1/200" becomes `shutter` "1/200", "10.3" becomes
+  "10\"", `aperture` "5.6" becomes "5.6", and `imageformat` "L" / "cL" / "RAW" / "RAW + L" become
+  `JPEG_L_FINE` / `JPEG_L_NORMAL` / `RAW` / `RAW+JPEG_L_FINE`. Useful extras (aeb, colorspace, aspectratio, highisonr,
+  alomode, WB shift, afmethod, continuousaf, liveviewsize, model, firmware, serial) keep their gphoto2 names. Other
+  radio/menu/toggle widgets in `imgsettings` / `capturesettings` are shown generically. Values with no mapping pass
+  through unchanged, and a clash gets `gp:<raw>`. Settings are written with `gp_camera_set_single_config` (falling
+  back to the whole tree) and retried while the camera is busy. EOS "PTP Property … changed" events trigger a
+  throttled re-read and `propertyChanged` for the values that changed.
+- **Live view**: `viewfinder=1`, then `gp_camera_capture_preview` in a loop on the camera thread, only while the
+  client can take a frame. The EOS 800D gives about 30 fps at 960×640 (1200×800 when zoomed).
+  `viewfinder=0` turns it off.
+- **Zoom**: `eoszoom` 1/5/10 plus `eoszoomposition` "x,y". That position is the top-left corner of the zoomed area,
+  in sensor pixels (6000×4000 on the 800D, updated from the first full-size 3:2 capture). The area is 1/zoom of the
+  frame. Measured on the 800D by template-matching zoomed frames against the full view: the camera keeps the area
+  about 5.5% (horizontal) and 5% (vertical) in from the edges. The driver clamps to the same limits, so `zoomRect`
+  matches what is shown. These widgets are write-only (reading them back always gives "0"), so the driver tracks
+  zoom itself.
+- **Focus**: `manualfocusdrive` = "Near 3/2/1" or "Far 1/2/3", then "None". AF sets `autofocusdrive=1`, waits 1.5 s
+  with live view still running, then sets it back to 0. Both need the lens switch on AF.
+- **Capture** (EOS): `eosremoterelease` "Press Full MF" (no autofocus, so a dark or plain set never blocks the
+  shutter), then "Release Full" and "Release Half". Without the half release the camera answers every later
+  setting change with PTP Device Busy. The driver then waits for `GP_EVENT_FILE_ADDED` (30 s plus the exposure time)
+  and downloads with `gp_camera_file_get`, which also frees the camera's RAM. Other cameras use `gp_camera_capture`.
+  The file is written as `<dir>/<baseName><camera extension, uppercase>` (`.CR2`, `.JPG`). With RAW + JPEG both
+  files are downloaded and only the RAW is kept (one format per project). Previews come from Imaging/Previews (the
+  embedded JPEG for CR2). On the 800D a JPEG L shot takes 1.4 s and a CR2 takes 3.9 s end to end (1.9 s of that is
+  the camera).
+- **Shots from the camera's own shutter button** are downloaded and thrown away (so the camera doesn't stall), and
+  an `error` event tells the user.
+- **Disconnects**: three I/O errors in a row (or `GP_ERROR_IO_USB_FIND`) mark the camera gone. The driver sends
+  `disconnected`, the session is closed, and polling resumes.
+- **Busy camera**: if another process holds the camera (the app's own bridge, the `gphoto2` CLI, …), `connect`
+  fails with "… is busy: another program is using it".
+
 ## Future drivers
 
 Each new camera family is another `ICameraDriver` with its own id prefix, registered in `Program.cs`:
 
 - **Nikon** (`nikon:`): the Nikon SDK (MAID/Type0020-style modules) on its own thread, like Canon.
 - **Sony** (`sony:`): the Sony Camera Remote SDK (`Cr_Core.dll`), with live view from `GetLiveViewImage`.
-- **gphoto2** (`gphoto2:`, Mac/Linux): libgphoto2 via P/Invoke, which covers most PTP cameras. This means making
-  the project's `PlatformTarget` and SkiaSharp native assets cross-platform (`SkiaSharp.NativeAssets.Linux` /
-  `macOS`).
+- **gphoto2 on Mac/Linux**: the driver above should mostly work as it is. The project's `PlatformTarget` and
+  SkiaSharp native assets would need to be cross-platform (`SkiaSharp.NativeAssets.Linux` / `macOS`), the library
+  names would need resolving to `libgphoto2.so.6` / `.dylib`, and `_putenv_s` would need to become `setenv`.
 - Webcams and HDMI capture devices stay in the renderer (getUserMedia), not in the bridge.
