@@ -12,6 +12,7 @@ export function PlayheadLayer(p: { shots: Shot[]; starts: number[]; ppf: number;
   const si = shotIndexAt(p.starts, ph)
   const shot = p.shots[si]
   const inShot = ph - (p.starts[si] ?? 0)
+  // Same box as the frame cell (.tl-cell: top 14, bottom 2, width hold*ppf - 1), ring drawn inside it.
   const outlines: ReactNode[] = []
   if (shot) {
     p.laneTops.forEach((top, li) => {
@@ -26,7 +27,7 @@ export function PlayheadLayer(p: { shots: Shot[]; starts: number[]; ppf: number;
         <div
           key={li}
           className="tl-current"
-          style={{ left: HEADER_W + (p.starts[si] + start) * p.ppf - 1, width: f.hold * p.ppf + 1, top: top + 12, height: p.laneH - 15 }}
+          style={{ left: HEADER_W + (p.starts[si] + start) * p.ppf, width: Math.max(2, f.hold * p.ppf - 1), top: top + 14, height: p.laneH - 16 }}
         />
       )
     })
