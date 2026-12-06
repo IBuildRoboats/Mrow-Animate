@@ -16,8 +16,18 @@ export function TitleBar(): ReactNode {
 
   return (
     <header className="titlebar">
-      <div className="titlebar-brand">
-        <span className="start-mark">◐</span> Mrow Animate
+      <div className="titlebar-left">
+        <Button
+          size="md"
+          variant="ghost"
+          title="Save and go back to the home screen"
+          onClick={async () => {
+            await saveNow()
+            close()
+          }}
+        >
+          Home
+        </Button>
       </div>
       <div className="titlebar-project">
         <ProjectName name={project.name} />
@@ -37,17 +47,6 @@ export function TitleBar(): ReactNode {
         />
         <Button size="md" onClick={() => useUiStore.getState().set({ exportOpen: true })} title="Export video, image sequence or per-track files (Ctrl+E)">
           Export…
-        </Button>
-        <Button
-          size="md"
-          variant="ghost"
-          title="Save and go back to the home screen"
-          onClick={async () => {
-            await saveNow()
-            close()
-          }}
-        >
-          Home
         </Button>
       </div>
     </header>

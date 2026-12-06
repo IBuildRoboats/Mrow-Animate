@@ -104,9 +104,10 @@
   background: var(--panel);
   border-bottom: 1px solid var(--border);
 }
-.titlebar-brand {
-  font-weight: 700;
-  white-space: nowrap;
+.titlebar-left {
+  display: flex;
+  align-items: center;
+  margin-left: -4px;
 }
 .titlebar-project {
   flex: 1;
