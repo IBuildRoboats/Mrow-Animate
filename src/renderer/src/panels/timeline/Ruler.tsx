@@ -3,6 +3,7 @@ import { memo, useEffect, useRef, type ReactNode } from 'react'
 import type { Id, Marker, Shot } from '@shared/project'
 import { shotLength } from '@shared/project'
 import { useProjectStore } from '@/state/projectStore'
+import { usePlaying, useSmoothLeft } from './smoothPlayhead'
 import { boundaryAtX, frameAtX, frameReadout, rulerStep, rulerTicks, shotIndexAt, timeToFrame } from './timelineMath'
 
 /** A marker being dragged along the ruler (always on a frame boundary). */
@@ -163,9 +164,12 @@ export const Ruler = memo(function Ruler(p: Props): ReactNode {
 
 function PlayheadFlag(p: { starts: number[]; ppf: number }): ReactNode {
   const ph = useProjectStore((s) => s.project?.session.playhead ?? 0)
+  const ref = useRef<HTMLDivElement>(null)
+  const playing = usePlaying()
+  useSmoothLeft(ref, playing, (f) => f * p.ppf)
   const si = shotIndexAt(p.starts, ph)
   return (
-    <div className="tl-phflag" style={{ left: ph * p.ppf + p.ppf / 2 }}>
+    <div ref={ref} className="tl-phflag" style={playing ? undefined : { left: ph * p.ppf + p.ppf / 2 }}>
       {ph - (p.starts[si] ?? 0) + 1}
     </div>
   )

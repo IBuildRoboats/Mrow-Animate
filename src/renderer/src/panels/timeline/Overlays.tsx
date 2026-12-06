@@ -1,14 +1,19 @@
 /** Absolutely-positioned layers over the lanes: playhead (+ current-frame outlines), marker lines, drop marker. */
-import { memo, type ReactNode } from 'react'
+import { memo, useRef, type ReactNode } from 'react'
 import type { Marker, Shot } from '@shared/project'
 import { frameIndexAt, frameStarts } from '@shared/project'
 import { useProjectStore } from '@/state/projectStore'
 import { HEADER_W, shotIndexAt } from './timelineMath'
 import type { MarkerDrag } from './Ruler'
+import { usePlaying, useSmoothLeft } from './smoothPlayhead'
 
 /** Subscribes to the playhead on its own so lanes never re-render while playing/scrubbing. */
 export function PlayheadLayer(p: { shots: Shot[]; starts: number[]; ppf: number; laneTops: number[]; laneH: number }): ReactNode {
   const ph = useProjectStore((s) => s.project?.session.playhead ?? 0)
+  const lineRef = useRef<HTMLDivElement>(null)
+  const playing = usePlaying()
+  // Playing: the line glides with the clock (left set every animation frame), see smoothPlayhead.ts.
+  useSmoothLeft(lineRef, playing, (f) => HEADER_W + f * p.ppf)
   const si = shotIndexAt(p.starts, ph)
   const shot = p.shots[si]
   const inShot = ph - (p.starts[si] ?? 0)
@@ -35,7 +40,7 @@ export function PlayheadLayer(p: { shots: Shot[]; starts: number[]; ppf: number;
   return (
     <>
       {outlines}
-      <div className="tl-playhead" style={{ left: HEADER_W + ph * p.ppf + p.ppf / 2 }} />
+      <div ref={lineRef} className="tl-playhead" style={playing ? undefined : { left: HEADER_W + ph * p.ppf + p.ppf / 2 }} />
     </>
   )
 }

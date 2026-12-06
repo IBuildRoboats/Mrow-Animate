@@ -96,6 +96,8 @@ type Step =
   | { mouseDrag: { from: { x: number; y: number }; to: { x: number; y: number }; steps?: number } }
   /** Real mouse drag from the centre of the first element matching `sel` by (dx, dy) CSS px. */
   | { mouseDragSel: { sel: string; dx: number; dy: number; steps?: number } }
+  /** Log the left edge (px) of the first element matching `sel`, `times` times, every `ms`. */
+  | { sampleLeft: { sel: string; times: number; ms: number } }
   /** Log the editor's panel sizes (prefs + rendered). */
   | { logPanels: true }
   | { quit: true }
@@ -245,6 +247,14 @@ export async function runDevScript(): Promise<void> {
         if (!b) throw new Error('mouseDragSel: not found ' + s.mouseDragSel.sel)
         const from = { x: Math.round(b.left + b.width / 2), y: Math.round(b.top + b.height / 2) }
         await window.mrow.dev!.mouseDrag(from, { x: from.x + s.mouseDragSel.dx, y: from.y + s.mouseDragSel.dy }, s.mouseDragSel.steps)
+      } else if ('sampleLeft' in s) {
+        const xs: string[] = []
+        for (let i = 0; i < s.sampleLeft.times; i++) {
+          const b = document.querySelector(s.sampleLeft.sel)?.getBoundingClientRect()
+          xs.push(b ? b.left.toFixed(1) : '-')
+          await sleep(s.sampleLeft.ms)
+        }
+        log(`LEFT ${s.sampleLeft.sel}: ${xs.join(' ')}`)
       } else if ('logPanels' in s) {
         const pr = usePrefsStore.getState()
         const r = (sel: string): string => {
