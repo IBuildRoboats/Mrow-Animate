@@ -100,7 +100,9 @@ multiply on the GPU, so playback costs nothing extra.
   Right-click a clip (or select it and press Delete) to remove it.
 - **Audio tracks**: a new project starts with one **Music** track. Right-click an audio track's name to add
   more, rename or delete one. The small knob next to the name is the track's volume: press and drag up / down
-  (Shift = finer), double-click or right-click it for 100%. 0–200%, heard live while playing, and used in the export mix.
+  (Shift = finer), double-click or right-click it for 100%. It works in decibels like a mixer: 100% (0 dB) at the
+  top, +12 dB at the right stop, off at the left stop. Mute and volume take effect immediately, also while
+  playing. A limiter on the output (playback and export) keeps tracks turned up past 100% from distorting.
 - **Playback**: the unmuted lanes play in sync with the picture (loops and short play too).
 - **Export**: MP4 gets AAC (256 kb/s) and MOV gets PCM audio, mixed from the unmuted lanes and cut or padded
   to exactly the video's length. A single-shot export uses the audio under that shot. Image sequences have no

@@ -56,7 +56,7 @@ describe('audio mix', () => {
     expect(f).toContain('anullsrc=r=48000:cl=stereo,atrim=duration=2.5[base]')
     expect(f).toContain('[1:a]atrim=start=0.5:duration=1,asetpts=PTS-STARTPTS,pan=stereo|c0=c0|c1=c0,')
     expect(f).toContain('volume=0.8,adelay=delays=12000S:all=1[a0]')
-    expect(f).toContain('[base][a0]amix=inputs=2:duration=first:dropout_transition=0:normalize=0,atrim=duration=2.5[aout]')
+    expect(f).toContain('[base][a0]amix=inputs=2:duration=first:dropout_transition=0:normalize=0,alimiter=limit=0.89:attack=2:release=100:level=0,atrim=duration=2.5[aout]')
   })
   it('MP4 gets AAC, MOV gets PCM, both mapped after the stdin video', () => {
     const audio: AudioMix = { duration: 2, inputs: [{ file: 'D:/p/Audio/a.wav', offset: 0, duration: 1, delay: 0, gain: 1, channels: 2 }] }

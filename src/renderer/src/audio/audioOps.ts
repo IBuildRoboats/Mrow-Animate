@@ -85,8 +85,34 @@ function addLane(d: Draft<Project>): Id {
 
 // ---------------------------------------------------------------- audio lanes
 
-/** Max lane volume (2 = 200%, about +6 dB). */
-export const MAX_LANE_GAIN = 2
+/** Max lane volume: 4 = +12 dB (twice as loud to the ear; the output limiter keeps it from clipping). */
+export const MAX_LANE_GAIN = 4
+/** Volume knob taper: 0 dB at the middle, +12 dB at the right stop, -48 dB just above the left stop (= off). */
+const DB_MAX = 12
+const DB_MIN = -48
+
+/** Knob position (0..1) -> lane gain (linear). 0 = off, 0.5 = 100%, 1 = +12 dB. */
+export function knobToGain(pos: number): number {
+  if (pos <= 0.001) return 0
+  const x = Math.min(1, pos)
+  const db = x >= 0.5 ? (x - 0.5) * 2 * DB_MAX : (0.5 - x) * 2 * DB_MIN
+  return Math.pow(10, db / 20)
+}
+
+/** Lane gain -> knob position (0..1). */
+export function gainToKnob(gain: number): number {
+  if (!(gain > 0)) return 0
+  const db = 20 * Math.log10(Math.min(MAX_LANE_GAIN, gain))
+  return db >= 0 ? 0.5 + db / DB_MAX / 2 : Math.max(0.001, 0.5 - db / DB_MIN / 2)
+}
+
+/** "100% · 0 dB", "251% · +8 dB", "Off". */
+export function formatGain(gain: number): string {
+  if (!(gain > 0)) return 'Off'
+  const db = 20 * Math.log10(gain)
+  const d = Math.abs(db) < 0.05 ? '0' : `${db > 0 ? '+' : '−'}${Math.abs(db).toFixed(Math.abs(db) < 10 ? 1 : 0)}`
+  return `${Math.round(gain * 100)}% · ${d} dB`
+}
 
 /** Adds an audio lane ("Audio N") at the bottom. Returns its id. */
 export function addAudioLane(): Id {
@@ -123,14 +149,14 @@ The audio files stay in the library.`))
   return true
 }
 
-const clampGain = (g: number): number => Math.round(Math.min(MAX_LANE_GAIN, Math.max(0, g)) * 100) / 100
+const clampGain = (g: number): number => Math.round(Math.min(MAX_LANE_GAIN, Math.max(0, g)) * 10000) / 10000
 
-/** Sets a lane's volume (0–2, 1 = 100%) as one undo step. */
+/** Sets a lane's volume (0–4, 1 = 100%) as one undo step. */
 export function setAudioLaneGain(laneId: Id, gain: number): void {
   const g = clampGain(gain)
   const lane = getProject().audioLanes.find((l) => l.id === laneId)
   if (!lane || lane.gain === g) return
-  mutate(`Volume ${lane.name} ${Math.round(g * 100)}%`, (d) => {
+  mutate(`Volume ${lane.name} ${formatGain(g)}`, (d) => {
     const l = d.audioLanes.find((x) => x.id === laneId)
     if (l) l.gain = g
   })

@@ -3,15 +3,18 @@
  *
  * Sync strategy: the frame clock in state/playback.ts is the master (it is what the viewer shows, and it
  * also handles scrubbing, loops, short play and fps changes). Every animation frame this module compares
- * where the audio is with `playbackClock()`; when the clock restarted (play / scrub → new epoch), the
- * project's audio changed (clips, lanes, mute, gain), a file finished decoding, or the two drifted more than
- * RESYNC seconds apart (loop wrap, fps change, slow machine), every source is stopped and rescheduled from the
- * clock's position. The output latency of the sound card is added so you hear a frame when you see it.
+ * where the audio is with `playbackClock()`; when the clock restarted (play / scrub → new epoch), the clips or
+ * the lane list changed, a file finished decoding, or the two drifted more than RESYNC seconds apart (loop
+ * wrap, fps change, slow machine), every source is stopped and rescheduled from the clock's position. The
+ * output latency of the sound card is added so you hear a frame when you see it.
+ *
+ * Mute and volume never reschedule: every lane with clips plays through its own gain node (muted / 0% = gain 0)
+ * and changes are a short ramp on that node, so they take effect immediately, mid-playback, without a glitch.
  */
 import type { AudioClip, AudioLane, Project } from '@shared/project'
 import { useProjectStore } from '@/state/projectStore'
 import { playbackClock, usePlaybackStore, type PlaybackClock } from '@/state/playback'
-import { audioContext, readyBuffer } from './audioBuffers'
+import { audioContext, audioOutput, readyBuffer } from './audioBuffers'
 import './audioDrag'
 
 /** Max audio/picture disagreement (seconds) before rescheduling. */
@@ -29,7 +32,7 @@ interface Running {
   latency: number
   sources: AudioBufferSourceNode[]
   gains: GainNode[]
-  /** Gain node of each playing lane (volume changes are applied live, without rescheduling). */
+  /** Gain node of each lane with clips (mute / volume changes ramp these, without rescheduling). */
   laneGain: Map<string, GainNode>
   /** Files not decoded yet when scheduling (reschedule once they are). */
   missing: string[]
@@ -63,12 +66,11 @@ function schedule(p: Project, clock: PlaybackClock): void {
   const sec0 = clock.sec + LEAD + latency
   const r: Running = { epoch: clock.epoch, lanes: p.audioLanes, clips: p.audioClips, ctxT0, sec0, latency, sources: [], gains: [], laneGain: new Map(), missing: [] }
   for (const lane of p.audioLanes) {
-    if (lane.muted || lane.gain <= 0) continue
     const clips = p.audioClips.filter((c) => c.laneId === lane.id && c.start + c.duration > sec0 && c.start < clock.rangeEnd)
     if (!clips.length) continue
     const gain = ctx.createGain()
-    gain.gain.value = lane.gain
-    gain.connect(ctx.destination)
+    gain.gain.value = laneLevel(lane)
+    gain.connect(audioOutput().input)
     r.gains.push(gain)
     r.laneGain.set(lane.id, gain)
     for (const c of clips) {
@@ -100,10 +102,10 @@ function loop(): void {
     return
   }
   const r = running
-  // Only lane volumes changed (the dial): set them on the running gain nodes, no rescheduling.
-  if (r && r.lanes !== p.audioLanes && r.epoch === clock.epoch && r.clips === p.audioClips && onlyGainsChanged(r.lanes, p.audioLanes)) {
+  // Only mute / volume changed: ramp the running gain nodes (immediate, no rescheduling).
+  if (r && r.lanes !== p.audioLanes && r.epoch === clock.epoch && r.clips === p.audioClips && sameLanes(r.lanes, p.audioLanes)) {
     const t = audioContext().currentTime
-    for (const l of p.audioLanes) r.laneGain.get(l.id)?.gain.setTargetAtTime(l.gain, t, 0.015)
+    for (const l of p.audioLanes) r.laneGain.get(l.id)?.gain.setTargetAtTime(laneLevel(l), t, 0.01)
     r.lanes = p.audioLanes
   }
   let resync = !r || r.epoch !== clock.epoch || r.lanes !== p.audioLanes || r.clips !== p.audioClips
@@ -118,10 +120,13 @@ function loop(): void {
   raf = requestAnimationFrame(loop)
 }
 
-/** Same lanes (order, mute, silent or not); only volumes differ. */
-function onlyGainsChanged(a: AudioLane[], b: AudioLane[]): boolean {
-  return a.length === b.length && a.every((l, i) => l.id === b[i].id && l.muted === b[i].muted && l.gain > 0 === b[i].gain > 0)
+/** Same lanes in the same order (only mute / volume may differ). */
+function sameLanes(a: AudioLane[], b: AudioLane[]): boolean {
+  return a.length === b.length && a.every((l, i) => l.id === b[i].id)
 }
+
+/** What a lane's gain node is set to: 0 when muted. */
+const laneLevel = (l: AudioLane): number => (l.muted ? 0 : Math.max(0, l.gain))
 
 function start(): void {
   if (!raf) raf = requestAnimationFrame(loop)

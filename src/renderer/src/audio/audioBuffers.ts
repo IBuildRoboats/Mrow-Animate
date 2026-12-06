@@ -9,6 +9,42 @@ export function audioContext(): AudioContext {
   return ctx
 }
 
+let out: { input: GainNode; meter: AnalyserNode } | null = null
+
+/**
+ * Where playback connects: master -> limiter -> meter -> speakers. The limiter (a fast, hard compressor just
+ * under full scale) keeps lanes turned above 100% from clipping into distortion, so they actually get louder.
+ * The export mix uses the same kind of limiter (shared/exporting.ts audioFilter).
+ */
+export function audioOutput(): { input: GainNode; meter: AnalyserNode } {
+  if (out) return out
+  const c = audioContext()
+  const input = c.createGain()
+  const limiter = c.createDynamicsCompressor()
+  limiter.threshold.value = -1
+  limiter.knee.value = 0
+  limiter.ratio.value = 20
+  limiter.attack.value = 0.002
+  limiter.release.value = 0.1
+  const meter = c.createAnalyser()
+  meter.fftSize = 2048
+  input.connect(limiter)
+  limiter.connect(meter)
+  meter.connect(c.destination)
+  out = { input, meter }
+  return out
+}
+
+/** Current output level (RMS, 0..1) after the limiter: dev automation / diagnostics. */
+export function outputLevel(): number {
+  const m = audioOutput().meter
+  const buf = new Float32Array(m.fftSize)
+  m.getFloatTimeDomainData(buf)
+  let sum = 0
+  for (const v of buf) sum += v * v
+  return Math.sqrt(sum / buf.length)
+}
+
 const cache = new Map<string, Promise<AudioBuffer>>()
 const ready = new Map<string, AudioBuffer>()
 /** Files that failed to decode: readyBuffer() doesn't retry them (decodeAudio() does). */

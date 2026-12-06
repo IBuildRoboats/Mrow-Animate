@@ -1,18 +1,20 @@
 /**
- * Small volume knob for an audio lane header. Press and drag up / down to turn it (1 px = 1%, Shift = finer);
- * double-click or right-click resets to 100%. 100% sits at 12 o'clock, 0% at the left stop, 200% at the right stop.
- * Volume changes are heard live during playback; the whole drag is one undo step.
+ * Small volume knob for an audio lane header. Press and drag up / down to turn it (Shift = finer);
+ * double-click or right-click resets to 100%. The knob is in decibels like a mixer: 100% (0 dB) at 12 o'clock,
+ * +12 dB at the right stop, off at the left stop. Changes are heard live during playback; a drag is one undo step.
  */
 import { useState, type ReactNode } from 'react'
 import type { AudioLane } from '@shared/project'
-import { MAX_LANE_GAIN, previewAudioLaneGain, setAudioLaneGain } from '@/audio/audioOps'
+import { formatGain, gainToKnob, knobToGain, previewAudioLaneGain, setAudioLaneGain } from '@/audio/audioOps'
 import { cx } from '@/ui/primitives'
 
-const SWEEP = 270 // degrees from the 0% stop to the max stop
+const SWEEP = 270 // degrees from the left stop to the right stop
 const R = 7
+/** Drag distance (px) for the whole sweep. */
+const TRAVEL = 200
 
-/** Angle (degrees, 0 = up, clockwise) for a gain. */
-const angleOf = (g: number): number => -SWEEP / 2 + (Math.min(MAX_LANE_GAIN, Math.max(0, g)) / MAX_LANE_GAIN) * SWEEP
+/** Angle (degrees, 0 = up, clockwise) for a knob position 0..1. */
+const angleOf = (pos: number): number => -SWEEP / 2 + Math.min(1, Math.max(0, pos)) * SWEEP
 
 function polar(deg: number, r = R): [number, number] {
   const a = ((deg - 90) * Math.PI) / 180
@@ -29,9 +31,10 @@ function arc(from: number, to: number): string {
 export function VolumeDial(p: { lane: AudioLane }): ReactNode {
   const [dragging, setDragging] = useState(false)
   const g = p.lane.gain
-  const pct = Math.round(g * 100)
-  const a = angleOf(g)
+  const pos = gainToKnob(g)
+  const a = angleOf(pos)
   const [kx, ky] = polar(a, R - 3)
+  const label = formatGain(g)
 
   const onPointerDown = (e: React.PointerEvent<HTMLDivElement>): void => {
     if (e.button !== 0) return
@@ -39,15 +42,16 @@ export function VolumeDial(p: { lane: AudioLane }): ReactNode {
     e.stopPropagation()
     const laneId = p.lane.id
     const start = g
+    const pos0 = gainToKnob(start)
     const y0 = e.clientY
     let last = start
     setDragging(true)
     document.body.classList.add('resizing-y')
     const move = (ev: PointerEvent): void => {
-      let next = start + ((y0 - ev.clientY) * (ev.shiftKey ? 0.2 : 1)) / 100
-      if (Math.abs(next - 1) < 0.03) next = 1 // gentle snap to 100%
-      next = Math.min(MAX_LANE_GAIN, Math.max(0, next))
-      if (Math.round(next * 100) === Math.round(last * 100)) return
+      let k = pos0 + ((y0 - ev.clientY) * (ev.shiftKey ? 0.2 : 1)) / TRAVEL
+      if (Math.abs(k - 0.5) < 0.012) k = 0.5 // gentle snap to 100%
+      const next = knobToGain(Math.min(1, Math.max(0, k)))
+      if (Math.abs(next - last) < 1e-4) return
       last = next
       previewAudioLaneGain(laneId, next)
     }
@@ -58,7 +62,7 @@ export function VolumeDial(p: { lane: AudioLane }): ReactNode {
       window.removeEventListener('pointerup', up)
       window.removeEventListener('pointercancel', up)
       window.removeEventListener('blur', up)
-      if (Math.round(last * 100) === Math.round(start * 100)) return
+      if (Math.abs(last - start) < 1e-4) return
       // Back to where the drag started (not an undo step), then the result as one undo step.
       previewAudioLaneGain(laneId, start)
       setAudioLaneGain(laneId, last)
@@ -72,7 +76,7 @@ export function VolumeDial(p: { lane: AudioLane }): ReactNode {
   return (
     <div
       className={cx('tl-dial', dragging && 'dragging', g === 0 && 'silent')}
-      title={`Volume ${pct}% · drag up / down (Shift = fine) · double-click or right-click = 100%`}
+      title={`Volume ${label} · drag up / down (Shift = fine) · double-click or right-click = 100%`}
       onPointerDown={onPointerDown}
       onDoubleClick={(e) => {
         e.stopPropagation()
@@ -91,7 +95,7 @@ export function VolumeDial(p: { lane: AudioLane }): ReactNode {
         <circle className="tl-dial-cap" cx="9" cy="9" r="4.2" />
         <line className="tl-dial-tick" x1="9" y1="9" x2={kx} y2={ky} />
       </svg>
-      {dragging && <span className="tl-dial-readout mono">{pct}%</span>}
+      {dragging && <span className="tl-dial-readout mono">{label}</span>}
     </div>
   )
 }

@@ -6,6 +6,8 @@
  *   {"play": 1500}                                          play for N ms, logging the scheduled audio sources
  *   {"log": true}                                           log assets / lanes / clips
  *   {"deleteClip": 0}                                       focus the n-th clip on the timeline and press Delete
+ *   {"start": true} / {"stop": true}                         start / stop playback (other steps run while it plays)
+ *   {"level": 300}                                          log the mean output level (after the limiter) over N ms
  */
 import type { AudioAsset } from '@shared/project'
 import { getProject } from '@/state/projectStore'
@@ -14,6 +16,7 @@ import { play, stop } from '@/state/playback'
 import { importAudioFiles } from '@/audio/importAudio'
 import { placeAudioClips } from '@/audio/audioOps'
 import { audioPlaybackInfo } from '@/audio/audioPlayback'
+import { outputLevel } from '@/audio/audioBuffers'
 
 export type AudioDevStep =
   | { import: string[] }
@@ -22,6 +25,9 @@ export type AudioDevStep =
   | { play: number }
   | { log: true }
   | { deleteClip: number }
+  | { start: true }
+  | { stop: true }
+  | { level: number }
 
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms))
 
@@ -61,6 +67,21 @@ export async function runAudioStep(s: AudioDevStep, log: (m: string) => void): P
     await sleep(Math.max(0, s.play - 400))
     stop()
     log(`AUDIO stopped: sources=${audioPlaybackInfo().sources}`)
+  } else if ('start' in s) {
+    play()
+  } else if ('stop' in s) {
+    stop()
+  } else if ('level' in s) {
+    let sum = 0
+    let n = 0
+    const t0 = performance.now()
+    while (performance.now() - t0 < s.level) {
+      sum += outputLevel()
+      n++
+      await sleep(20)
+    }
+    const rms = sum / Math.max(1, n)
+    log(`AUDIO level rms=${rms.toFixed(4)} (${rms > 0 ? (20 * Math.log10(rms)).toFixed(1) : '-inf'} dBFS) lanes=${JSON.stringify(getProject().audioLanes.map((l) => [l.muted ? 'M' : '', +l.gain.toFixed(3)]))}`)
   } else if ('deleteClip' in s) {
     const el = document.querySelectorAll<HTMLElement>('.tl-aclip')[s.deleteClip]
     if (!el) throw new Error('deleteClip: clip not found')

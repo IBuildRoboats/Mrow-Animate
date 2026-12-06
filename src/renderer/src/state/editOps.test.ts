@@ -628,7 +628,7 @@ describe('audio tracks', () => {
     expect(useProjectStore.getState().past.length).toBe(before + 1)
     expect(getProject().audioLanes[0].gain).toBe(1.7)
     setAudioLaneGain(music.id, 9)
-    expect(getProject().audioLanes[0].gain).toBe(2)
+    expect(getProject().audioLanes[0].gain).toBe(4)
     undo()
     undo()
     expect(getProject().audioLanes[0].gain).toBe(1)

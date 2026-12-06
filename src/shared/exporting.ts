@@ -88,7 +88,12 @@ export function audioFilter(mix: AudioMix, first: number): string {
     parts.push(`[${first + i}:a]${chain.join(',')}[a${i}]`)
   })
   const labels = ['[base]', ...mix.inputs.map((_, i) => `[a${i}]`)].join('')
-  parts.push(`${labels}amix=inputs=${mix.inputs.length + 1}:duration=first:dropout_transition=0:normalize=0,atrim=duration=${num(mix.duration)}[aout]`)
+  // Limiter just under full scale (like playback's, audio/audioBuffers.ts): lanes turned above 100% get louder
+  // instead of clipping.
+  parts.push(
+    `${labels}amix=inputs=${mix.inputs.length + 1}:duration=first:dropout_transition=0:normalize=0,` +
+      `alimiter=limit=0.89:attack=2:release=100:level=0,atrim=duration=${num(mix.duration)}[aout]`
+  )
   return parts.join(';')
 }
 
