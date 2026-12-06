@@ -653,3 +653,30 @@ button.cam-tile-sub:hover {
     transform: rotate(360deg);
   }
 }
+
+/* Windows USB driver setup (UsbSetup.tsx) */
+.cam-usb {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 6px;
+}
+.cam-usb-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 8px;
+  border: 1px solid var(--accent);
+  border-radius: var(--radius);
+  background: var(--accent-soft);
+  font-size: var(--fs-sm);
+  line-height: 1.4;
+}
+.cam-usb-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: var(--fs-sm);
+}

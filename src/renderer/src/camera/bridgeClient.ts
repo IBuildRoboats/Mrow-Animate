@@ -15,7 +15,8 @@ import {
   type BridgeMethod,
   type BridgeMethods,
   type CameraInfo,
-  type LiveViewFrameHeader
+  type LiveViewFrameHeader,
+  type UsbCameraInfo
 } from '@shared/camera'
 import type { BridgeConnection, BridgeStatus } from '@shared/ipc'
 import { liveFrames } from './liveFrames'
@@ -23,6 +24,8 @@ import type { CameraDriver, CameraDriverEvent } from './types'
 
 const CALL_TIMEOUT_MS = 10_000
 const CAPTURE_TIMEOUT_MS = 60_000
+/** usbSetup waits on a UAC prompt and a driver install. */
+const USB_SETUP_TIMEOUT_MS = 180_000
 const RECONNECT_MIN_MS = 500
 const RECONNECT_MAX_MS = 5_000
 
@@ -282,7 +285,7 @@ class BridgeClient implements CameraDriver {
     const ws = this.ws
     if (!ws || ws.readyState !== WebSocket.OPEN) throw new Error('Camera bridge not connected')
     const id = this.nextId++
-    const timeoutMs = method === 'capture' ? CAPTURE_TIMEOUT_MS : CALL_TIMEOUT_MS
+    const timeoutMs = method === 'capture' ? CAPTURE_TIMEOUT_MS : method === 'usbSetup' ? USB_SETUP_TIMEOUT_MS : CALL_TIMEOUT_MS
     return new Promise<BridgeMethods[M]['result']>((resolve, reject) => {
       const timer = setTimeout(() => {
         if (this.pending.delete(id)) reject(new Error(`Camera bridge: ${method} timed out after ${timeoutMs / 1000}s`))
@@ -361,6 +364,18 @@ class BridgeClient implements CameraDriver {
     return this.call('capture', req)
   }
 
+  // ------------------------------------------------------------------ Windows USB driver setup
+
+  async usbCameras(): Promise<UsbCameraInfo[]> {
+    this.start()
+    if (!this.conn) return []
+    return this.call('usbCameras', {})
+  }
+
+  usbSetup(action: 'switch' | 'restore', instanceId: string): Promise<{ message: string }> {
+    return this.call('usbSetup', { action, instanceId })
+  }
+
   on(handler: Handler): () => void {
     this.start()
     this.handlers.add(handler)
@@ -370,4 +385,5 @@ class BridgeClient implements CameraDriver {
   }
 }
 
-export const bridgeDriver: CameraDriver = new BridgeClient()
+export const bridgeClient = new BridgeClient()
+export const bridgeDriver: CameraDriver = bridgeClient

@@ -104,6 +104,22 @@ export interface BridgeMethods {
    */
   autoFocus: { params: { point?: { x: number; y: number } }; result: null }
   capture: { params: CaptureRequest; result: CaptureResult }
+  /** Windows: USB cameras (PTP) and whether libgphoto2 can reach them (see UsbCameraInfo). */
+  usbCameras: { params: {}; result: UsbCameraInfo[] }
+  /**
+   * Windows: switch a camera to Microsoft's WinUSB driver so gphoto2 can control it, or restore Windows'
+   * own camera driver. Shows one UAC prompt; resolves when done.
+   */
+  usbSetup: { params: { action: 'switch' | 'restore'; instanceId: string }; result: { message: string } }
+}
+
+/** A USB camera seen by Windows. `usbAccessible` false = on Windows' own driver: needs a one-time switch. */
+export interface UsbCameraInfo {
+  instanceId: string
+  name: string
+  /** Windows driver service, e.g. "WUDFWpdMtp" (Windows camera driver) or "WinUSB". */
+  service: string
+  usbAccessible: boolean
 }
 
 export type BridgeMethod = keyof BridgeMethods

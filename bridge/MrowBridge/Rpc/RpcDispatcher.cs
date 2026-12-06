@@ -2,6 +2,8 @@ using System.Text.Json;
 using MrowBridge.Drivers;
 using MrowBridge.Server;
 
+using MrowBridge.Drivers.GPhoto2;
+
 namespace MrowBridge.Rpc;
 
 /// <summary>
@@ -214,6 +216,31 @@ public sealed class RpcDispatcher
                 if (!Path.IsPathFullyQualified(req.Dir)) throw new BridgeException("capture dir must be an absolute path");
                 if (req.BaseName.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0) throw new BridgeException("capture baseName contains invalid characters");
                 return await Session().CaptureAsync(req).ConfigureAwait(false);
+            }
+
+            case "usbCameras":
+                return UsbDriverSetup.ListCameras()
+                    .Select(c => new { instanceId = c.InstanceId, name = c.Name, service = c.Service, usbAccessible = c.UsbAccessible })
+                    .ToList();
+
+            case "usbSetup":
+            {
+                var action = Str(p, "action");
+                if (action is not ("switch" or "restore")) throw new BridgeException("usbSetup action must be 'switch' or 'restore'");
+                var instanceId = Str(p, "instanceId");
+                if (!UsbDriverSetup.ListCameras().Any(c => string.Equals(c.InstanceId, instanceId, StringComparison.OrdinalIgnoreCase)))
+                    throw new BridgeException("That camera isn't connected any more.");
+                // libgphoto2 holds the USB device open while a session runs.
+                if (action == "restore") await CloseSessionAsync("camera driver restore").ConfigureAwait(false);
+                try
+                {
+                    await UsbDriverSetup.RunElevatedAsync(action, instanceId).ConfigureAwait(false);
+                }
+                catch (InvalidOperationException ex)
+                {
+                    throw new BridgeException(ex.Message);
+                }
+                return new { message = action == "switch" ? "Camera set up" : "Windows camera driver restored" };
             }
 
             default:

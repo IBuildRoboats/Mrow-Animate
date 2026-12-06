@@ -147,10 +147,14 @@ libgphoto2 2.5.34). Camera ids are `gphoto2:<port>`, for example `gphoto2:usb:00
 
 1. Install libgphoto2 in MSYS2 (UCRT64): `pacman -S mingw-w64-ucrt-x86_64-libgphoto2` (the `gphoto2` CLI package
    is handy for exploring: `gphoto2 --auto-detect`, `--list-all-config`).
-2. Replace the camera's Windows driver with **WinUSB** using [Zadig](https://zadig.akeo.ie) (Options → List All
-   Devices, pick the camera, e.g. USB ID 04A9 32C9, choose WinUSB). libusb can't open the camera otherwise. This also
-   hides the camera from Windows Photos/Explorer and from Canon's EDSDK; to undo it, uninstall the device in Device
-   Manager with "delete the driver" ticked.
+2. Plug in the camera and click the camera pill in the title bar: a camera on Windows' own driver shows
+   **Set up camera**. That switches just that camera to Microsoft's inbox WinUSB driver (`C:\Windows\INF\winusb.inf`,
+   model "WinUsb Device", the same as Device Manager → Update driver → pick "WinUsb Device") after one UAC prompt.
+   Nothing is downloaded or self-signed. libusb can't open the camera otherwise. While switched, Windows
+   Photos/Explorer and Canon's EDSDK don't see the camera; **Restore Windows driver** in the same popover undoes
+   it (it also removes a Zadig/libwdi driver package for that camera if one is installed). Code:
+   `Drivers/GPhoto2/UsbDriverSetup.cs`; from a shell: `MrowBridge.exe --usb-setup list|probe|switch|restore <instanceId>`
+   (switch/restore need an elevated shell). Zadig still works too.
 3. Optional: run `powershell -ExecutionPolicy Bypass -File bridge/scripts/vendor-gphoto2.ps1`. It copies a
    self-contained runtime (about 20 MB) into `bridge/vendor/gphoto2/`: `bin/` holds libgphoto2 and every DLL it,
    the camlibs and the iolibs import (found by walking the PE import tables), `camlibs/` holds all camera drivers

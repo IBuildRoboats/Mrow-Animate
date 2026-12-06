@@ -13,6 +13,9 @@ using MrowBridge.Server;
 // Prints exactly one line to stdout once listening: {"event":"ready","port":N}. Logs go to stderr.
 // Exits when stdin closes (the Electron parent died) or on Ctrl+C.
 
+// Elevated helper mode (Windows camera driver switch/restore), see UsbDriverSetup.
+if (args.Length > 0 && args[0] == "--usb-setup") return UsbDriverSetup.RunCommandLine(args);
+
 var port = 0;
 string? token = null;
 var enableCanon = true;

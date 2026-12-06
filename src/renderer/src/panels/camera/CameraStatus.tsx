@@ -5,6 +5,7 @@ import { Button, Pill, cx } from '@/ui/primitives'
 import { useCameraStore } from '@/state/cameraStore'
 import { cameraActions, driverLabel, initCameras } from '@/camera/manager'
 import { Popover } from './Popover'
+import { UsbSetup, useUsbCameras } from './UsbSetup'
 import './camera.css'
 
 const BRIDGE_TEXT: Record<string, string> = {
@@ -20,6 +21,7 @@ export function CameraStatus(): ReactNode {
   const [open, setOpen] = useState(false)
   const [refreshing, setRefreshing] = useState(false)
   const anchor = useRef<HTMLButtonElement>(null)
+  const usb = useUsbCameras()
 
   useEffect(() => {
     initCameras()
@@ -38,6 +40,9 @@ export function CameraStatus(): ReactNode {
   } else if (s.bridge.state === 'starting') {
     tone = 'warn'
     text = 'Starting camera bridge…'
+  } else if (usb.cams.some((c) => !c.usbAccessible) && !s.cameras.some((c) => c.driver !== 'simulated')) {
+    tone = 'warn'
+    text = 'Camera needs setup · click here'
   } else if (s.cameras.length) {
     text = `No camera · ${s.cameras.length} found`
   }
@@ -100,6 +105,7 @@ export function CameraStatus(): ReactNode {
               })}
             </div>
           ))}
+          <UsbSetup cams={usb.cams} reload={usb.reload} />
           {s.lastError && <div className="cam-status-err">{s.lastError}</div>}
           <div className="cam-status-foot">
             <div className="cam-status-bridge">
