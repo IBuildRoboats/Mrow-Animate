@@ -968,14 +968,17 @@ export function Timeline(): ReactNode {
                   <span className="tl-vname" title={al.name}>
                     {al.name}
                   </span>
-                  <VolumeDial lane={al} />
-                  <button
-                    className={cx('tl-flag tl-mute', al.muted && 'on')}
-                    title={al.muted ? 'Unmute' : 'Mute'}
-                    onClick={() => setAudioLaneMuted(al.id, !al.muted)}
-                  >
-                    M
-                  </button>
+                  {/* Same 2-slot column as the video lanes' eye / lock: dial under the eye, M under the lock. */}
+                  <span className="tl-flags">
+                    <VolumeDial lane={al} />
+                    <button
+                      className={cx('tl-flag tl-mute', al.muted && 'on')}
+                      title={al.muted ? 'Unmute' : 'Mute'}
+                      onClick={() => setAudioLaneMuted(al.id, !al.muted)}
+                    >
+                      M
+                    </button>
+                  </span>
                 </div>
                 <AudioLaneBody
                   lane={al}
