@@ -159,6 +159,33 @@
 .tl-shot-len {
   color: var(--text-3);
   font-weight: 400;
+  margin-left: auto;
+}
+/* + at the right end of a shot bar: capture onto the end of that shot. */
+.tl-shot-end {
+  flex: none;
+  width: 16px;
+  height: 14px;
+  margin-right: -4px;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 2px;
+  background: var(--raised);
+  color: var(--text-2);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1;
+  cursor: pointer;
+}
+.tl-shot-end:hover {
+  background: var(--accent);
+  color: var(--accent-text);
+}
+.tl-shot-end.on {
+  background: var(--accent);
+  color: var(--accent-text);
 }
 
 /* ---------- ruler ---------- */

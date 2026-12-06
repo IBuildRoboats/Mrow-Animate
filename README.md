@@ -108,6 +108,9 @@ multiply on the GPU, so playback costs nothing extra.
 - Clicking or scrubbing the timeline shows the frame under the playhead. Where the track you're working on
   has no frame yet, the viewer switches to live view instead. Clicking a lane or frame makes that track the
   working track.
+- The **+** at the right end of each shot's bar (Shots row) sends the next captures onto the end of that shot,
+  on the track you're working on (the + stays lit while it's active). The shots after it move right but keep
+  their frames.
 - Tracks are shared by every shot: adding, deleting, renaming, hiding or locking a track does it in all shots,
   and a new shot starts with all of them. Each shot still has its own frames on each track.
 - Frames keep their position: deleting or moving frames away leaves an empty gap (nothing from that track

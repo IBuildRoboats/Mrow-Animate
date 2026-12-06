@@ -1,6 +1,6 @@
 /** Read helpers / hooks over the project store. Pure, no mutations. */
 import type { Id, Project, Shot, Track, TrackFrame } from '@shared/project'
-import { frameIndexAt, frameStarts, shotStarts, trackLength } from '@shared/project'
+import { frameIndexAt, frameStarts, shotLength, shotStarts, trackLength } from '@shared/project'
 import { useProjectStore } from './projectStore'
 
 export function useProject(): Project {
@@ -92,9 +92,11 @@ export interface CaptureSlot {
   /**
    * 'insert' = before the frame at session.insertIndex (it and later frames make room);
    * 'place' = in empty space at the playhead (a gap, or past the end of the track);
-   * 'append' = right after the last frame.
+   * 'append' = right after the last frame;
+   * 'end' = at the end of the shot (after its longest track), with the playhead parked on the boundary to the
+   *   next shot (the shot bar's + button). The shots after it move right as it grows.
    */
-  mode: 'insert' | 'place' | 'append'
+  mode: 'insert' | 'place' | 'append' | 'end'
 }
 
 /**
@@ -102,7 +104,9 @@ export interface CaptureSlot {
  * 1. an insert point (session.insertIndex) wins: right before that frame;
  * 2. else, when the playhead is in the active shot on empty space of the track (a gap, or anywhere past its end),
  *    exactly at the playhead;
- * 3. else (the playhead is on one of the track's frames, or in another shot) after the track's last frame.
+ * 3. else, when the playhead sits exactly on the start of the next shot (= the end of the active shot, see the
+ *    shot bar's + button), at the end of the active shot;
+ * 4. else (the playhead is on one of the track's frames, or in another shot) after the track's last frame.
  * Captures fill a gap left to right (see actions.placeCapturedAsset); the timeline's LIVE slot shows this spot.
  */
 export function captureSlot(p: Project): CaptureSlot {
@@ -121,6 +125,8 @@ export function captureSlot(p: Project): CaptureSlot {
     while (index < n && starts[index] < at.inShot) index++
     return { ...base, index, start: at.inShot, mode: 'place' }
   }
+  if (at && at.shotIndex === shotIndex + 1 && at.inShot === 0)
+    return { ...base, index: n, start: Math.max(trackLength(track), shotLength(shot)), mode: 'end' }
   return { ...base, index: n, start: trackLength(track), mode: 'append' }
 }
 

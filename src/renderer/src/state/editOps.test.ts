@@ -11,12 +11,12 @@ vi.hoisted(() => {
 })
 
 import type { FrameAsset, Id, Project } from '@shared/project'
-import { frameStarts, trackLength } from '@shared/project'
+import { frameStarts, shotStarts, trackLength } from '@shared/project'
 import { migrateProject, newProject, newTrack, newShot } from '@shared/factory'
 import { getProject, mutateSession, redo, undo, useProjectStore } from './projectStore'
 import { useUiStore } from './uiStore'
 import { captureSlot } from './selectors'
-import { addShot, addTrack, placeCapturedAsset, setActiveTrack, setInsertIndex, setPlayhead } from './actions'
+import { addShot, addTrack, goToShotEnd, placeCapturedAsset, setActiveTrack, setInsertIndex, setPlayhead } from './actions'
 import {
   addMarker,
   addStoryboardPin,
@@ -580,5 +580,30 @@ describe('gaps: frames keep their position', () => {
   it('old frames without gapBefore load and lay out as before', () => {
     expect(starts(T1)).toEqual([0, 1, 2, 3, 4])
     expect(getProject().shots[0].tracks[0].frames.every((f) => f.gapBefore === undefined)).toBe(true)
+  })
+})
+
+describe('shot end (+ on the shot bar)', () => {
+  let n = 0
+  const capture = (): string => placeCapturedAsset(asset(`end${++n}`))
+
+  it('captures onto the end of an earlier shot; the next shot moves right but keeps its frames', () => {
+    const [a, b] = getProject().shots
+    setActiveTrack(a.tracks[1].id) // Track 2 of shot A: b1, b2 (shot A is 5 long)
+    goToShotEnd(a.id)
+    expect(getProject().session.playhead).toBe(5) // = start of shot B
+    expect(captureSlot(getProject())).toMatchObject({ mode: 'end', start: 5, shotIndex: 0 })
+    capture()
+    capture()
+    expect(starts([0, 1])).toEqual([0, 1, 5, 6])
+    expect(ids([1, 0])).toEqual(['f-c1'])
+    expect(shotStarts(getProject())).toEqual([0, 7])
+    expect(getProject().session.playhead).toBe(7)
+    expect(getProject().session.activeShotId).toBe(a.id)
+    expect(captureSlot(getProject()).mode).toBe('end')
+    // Clicking another shot's + moves there (the test fixture's shot B only has Track 1); the last shot's end works too.
+    goToShotEnd(b.id)
+    expect(captureSlot(getProject())).toMatchObject({ mode: 'place', start: 1, shotIndex: 1 })
+    expect(getProject().session.activeTrackId).toBe(getProject().shots[1].tracks[0].id)
   })
 })

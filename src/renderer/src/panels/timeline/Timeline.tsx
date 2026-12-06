@@ -111,7 +111,19 @@ export function Timeline(): ReactNode {
     const s = captureSlot(p)
     return s.shotStart + s.start
   }, 0)
-  const liveMid = useP((p) => captureSlot(p).mode === 'insert', false)
+  // A thin LIVE line instead of the box: inserting between frames, or at the end of a shot that has another
+  // shot after it (the box would cover that shot's first frame; the next shot moves right on capture).
+  const liveMid = useP((p) => {
+    const s = captureSlot(p)
+    if (s.mode === 'insert') return true
+    const next = shotStarts(p)[s.shotIndex + 1]
+    return next != null && s.shotStart + s.start >= next
+  }, false)
+  /** Shot whose + (end of shot) is where the next capture goes. */
+  const endShotId = useP((p) => {
+    const s = captureSlot(p)
+    return s.mode === 'end' ? (p.shots[s.shotIndex]?.id ?? null) : null
+  }, null)
   const onionSettings = useP((p) => p.session.onion, null)
   const selection = useUiStore((s) => s.selection)
   const retakeId = useUiStore((s) => s.retakeTarget)
@@ -776,6 +788,7 @@ export function Timeline(): ReactNode {
                 ppf={ppf}
                 width={contentW}
                 activeShotId={activeShotId}
+                endShotId={endShotId}
                 onMenu={onShotMenu}
                 renaming={renamingShot}
                 setRenaming={setRenamingShot}

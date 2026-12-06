@@ -3,7 +3,7 @@ import { current, type Draft } from 'immer'
 import { scaleSplits } from '@shared/splits'
 import type { DeflickerSettings } from '@shared/deflicker'
 import type { FrameAsset, GuideSettings, Id, OnionSettings, Project, Shot, Track } from '@shared/project'
-import { frameStarts, gapOf, shotStarts } from '@shared/project'
+import { frameStarts, gapOf, shotLength, shotStarts } from '@shared/project'
 import { insertBlock, setGap } from '@shared/trackGaps'
 import { newId, newShot, newTrack, syncTrackLanes } from '@shared/factory'
 import { mutate, mutateSession, getProject } from './projectStore'
@@ -25,6 +25,26 @@ export function setActiveShot(shotId: Id): void {
     const si = d.shots.findIndex((s) => s.id === shotId)
     d.session.playhead = starts[si] ?? 0
   })
+}
+
+/**
+ * The shot bar's + button: the next captures go onto the end of this shot (same lane as the working track),
+ * after its last frame; the shots after it move right. Parks the playhead on the shot's end (= the start of
+ * the next shot) and switches to live view.
+ */
+export function goToShotEnd(shotId: Id): void {
+  mutateSession((d) => {
+    const si = d.shots.findIndex((s) => s.id === shotId)
+    const shot = d.shots[si]
+    if (!shot) return
+    const cur = d.shots.find((s) => s.id === d.session.activeShotId)
+    const lane = Math.max(0, cur?.tracks.findIndex((t) => t.id === d.session.activeTrackId) ?? 0)
+    d.session.activeShotId = shot.id
+    d.session.activeTrackId = (shot.tracks[lane] ?? shot.tracks[0])?.id ?? null
+    d.session.insertIndex = null
+    d.session.playhead = (shotStarts(d as Project)[si] ?? 0) + shotLength(shot)
+  })
+  useUiStore.getState().set({ viewMode: 'live', previewAssetId: null, retakeTarget: null })
 }
 
 export function setActiveTrack(trackId: Id): void {

@@ -1,9 +1,12 @@
-/** Row of shot blocks (proportional to shot length). Click = activate, double-click = rename. */
+/**
+ * Row of shot blocks (proportional to shot length). Click = activate, double-click = rename,
+ * + at the right end = capture onto the end of that shot.
+ */
 import { memo, type ReactNode } from 'react'
 import type { Id, Shot } from '@shared/project'
 import { shotLength } from '@shared/project'
 import { cx } from '@/ui/primitives'
-import { setActiveShot } from '@/state/actions'
+import { goToShotEnd, setActiveShot } from '@/state/actions'
 import { renameShot } from '@/state/editOps'
 
 export const ShotsStrip = memo(function ShotsStrip(p: {
@@ -12,6 +15,8 @@ export const ShotsStrip = memo(function ShotsStrip(p: {
   ppf: number
   width: number
   activeShotId: Id | null
+  /** Shot whose end is where the next capture goes (its + is lit). */
+  endShotId: Id | null
   onMenu(shot: Shot, e: React.MouseEvent): void
   /** Shot whose name is being edited inline. */
   renaming: Id | null
@@ -58,6 +63,17 @@ export const ShotsStrip = memo(function ShotsStrip(p: {
                 <span className="tl-shot-len">{len} fr</span>
               </>
             )}
+            <button
+              className={cx('tl-shot-end', s.id === p.endShotId && 'on')}
+              title={`Capture onto the end of ${s.name}${i < p.shots.length - 1 ? ' (the shots after it move right)' : ''}`}
+              onClick={(e) => {
+                e.stopPropagation()
+                goToShotEnd(s.id)
+              }}
+              onDoubleClick={(e) => e.stopPropagation()}
+            >
+              +
+            </button>
           </div>
         )
       })}
