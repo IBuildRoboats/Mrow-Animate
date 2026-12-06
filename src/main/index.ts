@@ -28,6 +28,8 @@ function createWindow(): void {
     show: false,
     backgroundColor: '#121314',
     title: 'Mrow Animate',
+    // Packaged builds take the icon from the exe (electron-builder, resources/icon.png); dev runs need it here.
+    ...(app.isPackaged ? {} : { icon: join(__dirname, '../../resources/icon.png') }),
     // No auto-hide: that shows the menu bar whenever Alt is pressed, and Alt+I / Alt+O / Alt+X are play-range keys.
     autoHideMenuBar: false,
     webPreferences: {
