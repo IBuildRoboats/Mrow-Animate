@@ -102,3 +102,25 @@ export function dropTrackFromSplits(keys: readonly SplitKey[], trackId: Id): Spl
     }))
   )
 }
+
+/**
+ * Razor: splits a shot's keys at shot frame `at`. `keep` = keys before it (the shot that stays). `rest` = the keys
+ * of the new shot starting at `at`, re-based to 0: the split in effect at `at` becomes its first key. Region maps
+ * point at the new shot's tracks through `trackMap` (old track id -> new track id).
+ */
+export function cutSplits(
+  keys: readonly SplitKey[],
+  at: number,
+  trackMap: ReadonlyMap<Id, Id>
+): { keep: SplitKey[]; rest: SplitKey[] } {
+  const keep = normalizeSplits(keys.filter((k) => k.frame < at).map((k) => ({ frame: k.frame, ...clone(k) })))
+  const remap = (s: SplitState, frame: number): SplitKey => {
+    const c = clone(s)
+    return { frame, lines: c.lines, regions: Object.fromEntries(Object.entries(c.regions).map(([r, t]) => [r, trackMap.get(t) ?? t])) }
+  }
+  const rest: SplitKey[] = []
+  const first = splitAt(keys, at)
+  if (first.lines.length || Object.keys(first.regions).length) rest.push(remap(first, 0))
+  for (const k of keys) if (k.frame > at) rest.push(remap(k, k.frame - at))
+  return { keep, rest: normalizeSplits(rest) }
+}

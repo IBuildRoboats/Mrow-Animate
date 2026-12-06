@@ -1,23 +1,30 @@
 import { describe, expect, it } from 'vitest'
 import type { CameraProperty } from '../../../shared/camera'
 import {
+  addLensStep,
   buildCapturePaths,
   clampCenter,
+  focusSettleMs,
   focusStepUnits,
+  formatLensSteps,
+  homeStepCount,
   isKelvinWb,
   isPresetModified,
   nearestOption,
   orderPresetKeys,
   parseBattery,
   planFocusSteps,
+  planHomeAndReplay,
   presetChanges,
   presetSettingsFromProps,
   rangeOptions,
+  replayLensSteps,
   sanitizeName,
   singleFormatOptions,
   stepOption,
   toRelative,
-  zoomCrop
+  zoomCrop,
+  ZERO_LENS
 } from './propUtils'
 
 const opts = (...v: string[]): { value: string; label: string }[] => v.map((x) => ({ value: x, label: x }))
@@ -155,6 +162,90 @@ describe('focus steps', () => {
     expect(plan).toEqual([-3, -2, -2, -1, -1])
     expect(plan.reduce((a, s) => a + focusStepUnits(s), 0)).toBe(-37)
     expect(planFocusSteps(0)).toEqual([])
+  })
+})
+
+/** A lens with end stops at 0 (near) and `range`, moving `units[size]` per step: what the steps really do. */
+function simLens(units: Record<number, number>, range: number, start: number) {
+  let at = start
+  return {
+    drive(step: number): void {
+      at = Math.max(0, Math.min(range, at + Math.sign(step) * units[Math.abs(step)]))
+    },
+    get at(): number {
+      return at
+    }
+  }
+}
+
+/** Runs steps through the step accounting the way the manager does (from a homed, zero position). */
+function count(steps: number[]): typeof ZERO_LENS {
+  return steps.reduce(addLensStep, { ...ZERO_LENS })
+}
+
+describe('lens homing and replay', () => {
+  it('counts each step size separately, + = away from the near stop', () => {
+    expect(count([3, 3, 2, -1, 1, 1])).toEqual({ large: 2, medium: 1, small: 1 })
+    expect(count([3, -1, -1])).toEqual({ large: 1, medium: 0, small: -2 })
+    expect(formatLensSteps({ large: 1, medium: 0, small: -2 })).toBe('+1L -2S')
+    expect(formatLensSteps(ZERO_LENS)).toBe('near stop')
+  })
+
+  it('snaps to zero once nothing points away from the stop (steps into the stop do not move the lens)', () => {
+    expect(count([-1, -3, -2])).toEqual(ZERO_LENS)
+    // Out one large, back two large: on the stop. Then out 3 small is just 3 small.
+    expect(count([3, -3, -3, 1, 1, 1])).toEqual({ large: 0, medium: 0, small: 3 })
+    expect(count([3, 2, -2, -3])).toEqual(ZERO_LENS)
+  })
+
+  it('replays outward moves first (large to small), then inward', () => {
+    expect(replayLensSteps({ large: 2, medium: -1, small: 3 })).toEqual([3, 3, 1, 1, 1, -2])
+    expect(replayLensSteps(ZERO_LENS)).toEqual([])
+  })
+
+  it('plans enough large near steps to home, then the replay', () => {
+    const plan = planHomeAndReplay({ large: 1, medium: 2, small: 0 }, 4)
+    expect(plan).toEqual([-3, -3, -3, -3, 3, 2, 2])
+    expect(planHomeAndReplay(null, 2)).toEqual([-3, -3])
+    expect(homeStepCount('simulated')).toBe(20)
+    expect(homeStepCount('gphoto2')).toBeGreaterThanOrEqual(homeStepCount('simulated'))
+    expect(focusSettleMs(3, 'simulated')).toBe(0)
+    expect(focusSettleMs(-3, 'gphoto2')).toBeGreaterThan(focusSettleMs(1, 'gphoto2'))
+  })
+
+  it('home + replay lands on the saved position from anywhere, whatever the real step sizes', () => {
+    // Step ratios the app does not know (and that differ from FOCUS_STEP_UNITS): 1 / 7 / 40, range 600.
+    const units = { 1: 1, 2: 7, 3: 40 }
+    const range = 600
+    const n = Math.ceil(range / units[3])
+    for (const start of [0, 137, 600]) {
+      // Session: home, then focus by hand with a mix of sizes (including a wasted step into the stop).
+      const lens = simLens(units, range, start)
+      const homePlan = planHomeAndReplay(null, n)
+      homePlan.forEach((s) => lens.drive(s))
+      expect(lens.at).toBe(0)
+      const user = [-1, 3, 3, 3, 2, 2, -1, -1, 1, -2, 3]
+      user.forEach((s) => lens.drive(s))
+      const saved = count(user)
+      const want = lens.at
+
+      // Later: autofocus moved the lens somewhere unknown. Recall = home + replay.
+      for (const afterAf of [0, 333, 600]) {
+        const l2 = simLens(units, range, afterAf)
+        planHomeAndReplay(saved, n).forEach((s) => l2.drive(s))
+        expect(l2.at).toBe(want)
+      }
+    }
+  })
+
+  it('a saved position past the far stop replays into the same far stop', () => {
+    const units = { 1: 1, 2: 5, 3: 25 }
+    const lens = simLens(units, 100, 0)
+    const user = [3, 3, 3, 3, 3, 3, -1, -1]
+    user.forEach((s) => lens.drive(s))
+    const l2 = simLens(units, 100, 50)
+    planHomeAndReplay(count(user), 5).forEach((s) => l2.drive(s))
+    expect(l2.at).toBe(lens.at)
   })
 })
 

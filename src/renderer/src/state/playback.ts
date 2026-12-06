@@ -1,8 +1,9 @@
 /**
  * Playback engine: requestAnimationFrame clock at project fps over the project timeline.
  *
- * - play / pause / toggle: plays from the playhead. Loop on = loop the shot under the playhead,
- *   loop off = play to the end of the project and stop.
+ * - play / pause / toggle: plays from the playhead. With an In / Out play range (session.playRange) it plays that
+ *   range: looping when Loop is on, stopping at Out otherwise. Without one, Loop on = loop the shot under the
+ *   playhead, loop off = play to the end of the project and stop.
  * - shortPlay: plays the last `uiStore.shortPlayFrames` frames before the live slot of the active track,
  *   then returns to live view. With loop on it repeats (N frames + one frame of live view) until stopped.
  * - While playing, `uiStore.playing` is true and the viewer shows frames (viewMode 'frame');
@@ -12,7 +13,7 @@ import { create } from 'zustand'
 import type { Project } from '@shared/project'
 import { projectLength, shotLength, shotStarts } from '@shared/project'
 import { useHotkey } from '@/app/hotkeys'
-import { useProjectStore } from './projectStore'
+import { mutateSession, useProjectStore } from './projectStore'
 import { activeShot, captureSlot, shotAt } from './selectors'
 import { setActiveShot, setPlayhead } from './actions'
 import { toast, useUiStore, type ViewMode } from './uiStore'
@@ -65,6 +66,73 @@ export function shortPlayRange(p: Project, n: number): { range: PlayRange; live:
   const live = liveSlotFrame(p)
   const shotStart = shotStarts(p)[p.shots.indexOf(activeShot(p))] ?? 0
   return { range: { start: Math.max(shotStart, live - Math.max(1, Math.round(n))), end: live }, live }
+}
+
+// ---------------------------------------------------------------- In / Out play range
+
+/** A usable play range (whole frames, at least one frame long), or null. */
+export function cleanRange(r: PlayRange | null | undefined): PlayRange | null {
+  if (!r || !Number.isFinite(r.start) || !Number.isFinite(r.end)) return null
+  const start = Math.max(0, Math.round(r.start))
+  const end = Math.round(r.end)
+  return end > start ? { start, end } : null
+}
+
+/**
+ * Range after setting In at project frame `frame` (that frame is the first one played). An Out at or before it
+ * moves to the end of the project (at least one frame after In).
+ */
+export function rangeWithIn(r: PlayRange | null, frame: number, total: number): PlayRange {
+  const start = Math.max(0, Math.round(frame))
+  const end = r && r.end > start ? r.end : Math.max(start + 1, total)
+  return { start, end }
+}
+
+/**
+ * Range after setting Out at project frame `frame` (that frame is the last one played, so `end` = frame + 1).
+ * An In after it moves back to the start of the project.
+ */
+export function rangeWithOut(r: PlayRange | null, frame: number): PlayRange {
+  const end = Math.max(1, Math.round(frame) + 1)
+  const start = r && r.start < end ? r.start : 0
+  return { start, end }
+}
+
+/** The session's play range, if any. */
+export function sessionRange(p: Project): PlayRange | null {
+  return cleanRange(p.session.playRange)
+}
+
+/** What Space plays: the In / Out range when set, else the shot under the playhead (loop) or the whole project. */
+export function playRangeFor(p: Project, loop: boolean): PlayRange {
+  const r = sessionRange(p)
+  if (r) return r
+  return loop ? shotRange(p, shotAt(p, p.session.playhead).shotIndex) : { start: 0, end: projectLength(p) }
+}
+
+/** Sets (or clears, with null) the In / Out range. Not undoable (session state). */
+export function setPlayRange(r: PlayRange | null): void {
+  const next = cleanRange(r)
+  mutateSession((d) => {
+    const cur = d.session.playRange
+    if (cur && next && cur.start === next.start && cur.end === next.end) return
+    if (!cur && !next) return
+    d.session.playRange = next
+  })
+}
+
+export function setPlayIn(frame: number): void {
+  const p = project()
+  if (p) setPlayRange(rangeWithIn(sessionRange(p), frame, projectLength(p)))
+}
+
+export function setPlayOut(frame: number): void {
+  const p = project()
+  if (p) setPlayRange(rangeWithOut(sessionRange(p), frame))
+}
+
+export function clearPlayRange(): void {
+  setPlayRange(null)
 }
 
 /** True if the project has at least one placed frame. */
@@ -188,7 +256,7 @@ export function play(): void {
   }
   const loop = usePlaybackStore.getState().loop
   const ph = p.session.playhead
-  range = loop ? shotRange(p, shotAt(p, ph).shotIndex) : { start: 0, end: projectLength(p) }
+  range = playRangeFor(p, loop)
   const from = ph < range.start || ph >= range.end - 1 ? range.start : ph
   prevView = useUiStore.getState().viewMode
   begin('play', from)
@@ -294,6 +362,10 @@ export function usePlaybackHotkeys(): void {
   useHotkey('End', 'Go to end', () => goEnd())
   useHotkey('Numpad0', 'Short play (last N + live)', () => shortPlay())
   useHotkey('Digit0', 'Short play (last N + live)', () => shortPlay())
+  // Plain I (insert) and O (onion) are taken, so In / Out use Alt.
+  useHotkey('Alt+KeyI', 'Set play range In at the playhead', () => setPlayIn(project()?.session.playhead ?? 0))
+  useHotkey('Alt+KeyO', 'Set play range Out at the playhead', () => setPlayOut(project()?.session.playhead ?? 0))
+  useHotkey('Alt+KeyX', 'Clear the play range', () => clearPlayRange())
 }
 
 // Stop playback when the project closes.

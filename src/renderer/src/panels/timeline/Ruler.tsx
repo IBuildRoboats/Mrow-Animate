@@ -1,8 +1,9 @@
-/** Frame ruler (scrub), marker flags and the playhead flag. */
-import { memo, useEffect, useRef, type ReactNode } from 'react'
+/** Frame ruler (scrub), In / Out play range, marker flags and the playhead flag. */
+import { memo, useEffect, useRef, useState, type ReactNode } from 'react'
 import type { Id, Marker, Shot } from '@shared/project'
 import { shotLength } from '@shared/project'
 import { useProjectStore } from '@/state/projectStore'
+import { cleanRange, setPlayRange } from '@/state/playback'
 import { usePlaying, useSmoothLeft } from './smoothPlayhead'
 import { boundaryAtX, frameAtX, frameReadout, rulerStep, rulerTicks, shotIndexAt, timeToFrame } from './timelineMath'
 
@@ -30,6 +31,8 @@ interface Props {
   onMarkerDrag(d: MarkerDrag | null, commit: boolean): void
   onMarkerMenu(m: Marker, e: React.MouseEvent): void
   onMarkerEdit(m: Marker, e: React.MouseEvent): void
+  /** Right-click on the ruler (frame under the pointer): In / Out menu. */
+  onMenu(frame: number, e: React.MouseEvent): void
 }
 
 const EDGE_PX = 40
@@ -106,6 +109,10 @@ export const Ruler = memo(function Ruler(p: Props): ReactNode {
       onPointerMove={(e) => {
         if (e.currentTarget.hasPointerCapture(e.pointerId)) p.onScrub(frameAt(e.clientX), false)
       }}
+      onContextMenu={(e) => {
+        e.preventDefault()
+        p.onMenu(frameAt(e.clientX), e)
+      }}
     >
       {total > 0 && <div className="tl-ruler-past" style={{ left: total * ppf }} title="Past the last frame" />}
       {ticks.map((t) => (
@@ -113,6 +120,7 @@ export const Ruler = memo(function Ruler(p: Props): ReactNode {
           <span>{t.label}</span>
         </div>
       ))}
+      <PlayRangeBar starts={p.starts} ppf={ppf} width={p.width} bodyX={bodyX} />
       {p.markers.map((m) => {
         const dragging = p.markerDrag?.id === m.id && p.markerDrag.moved
         const frame = dragging ? p.markerDrag!.frame : timeToFrame(m.time, p.fps)
@@ -161,6 +169,57 @@ export const Ruler = memo(function Ruler(p: Props): ReactNode {
     </div>
   )
 })
+
+/**
+ * In / Out play range: shaded outside, an accent bar between, and bracket handles at In (left edge of the first
+ * frame played) and Out (right edge of the last one). Dragging a handle snaps to frame boundaries.
+ */
+function PlayRangeBar(p: { starts: number[]; ppf: number; width: number; bodyX: (clientX: number) => number }): ReactNode {
+  const raw = useProjectStore((s) => s.project?.session.playRange ?? null)
+  const range = cleanRange(raw)
+  const [drag, setDrag] = useState<'in' | 'out' | null>(null)
+  if (!range) return null
+  const { ppf } = p
+  const handle = (edge: 'in' | 'out'): ReactNode => (
+    <div
+      className={`tl-range-h ${edge}${drag === edge ? ' dragging' : ''}`}
+      style={{ left: (edge === 'in' ? range.start : range.end) * ppf }}
+      title={`${edge === 'in' ? 'In' : 'Out'}: frame ${frameReadout(p.starts, edge === 'in' ? range.start : range.end - 1)} — drag to move (Alt+${
+        edge === 'in' ? 'I' : 'O'
+      } sets it at the playhead, Alt+X clears)`}
+      onPointerDown={(e) => {
+        if (e.button !== 0) return
+        e.stopPropagation()
+        e.currentTarget.setPointerCapture(e.pointerId)
+        setDrag(edge)
+      }}
+      onPointerMove={(e) => {
+        if (!e.currentTarget.hasPointerCapture(e.pointerId)) return
+        e.stopPropagation()
+        const cur = cleanRange(useProjectStore.getState().project?.session.playRange)
+        if (!cur) return
+        const b = boundaryAtX(p.bodyX(e.clientX), ppf)
+        setPlayRange(edge === 'in' ? { start: Math.min(b, cur.end - 1), end: cur.end } : { start: cur.start, end: Math.max(b, cur.start + 1) })
+      }}
+      onPointerUp={() => setDrag(null)}
+      onLostPointerCapture={() => setDrag(null)}
+    />
+  )
+  return (
+    <>
+      <div className="tl-range-shade" style={{ left: 0, width: range.start * ppf }} />
+      <div className="tl-range-shade" style={{ left: range.end * ppf, width: Math.max(0, p.width - range.end * ppf) }} />
+      <div className="tl-range-bar" style={{ left: range.start * ppf, width: (range.end - range.start) * ppf }} />
+      {handle('in')}
+      {handle('out')}
+      {drag && (
+        <b className={`tl-range-tag ${drag}`} style={{ left: (drag === 'in' ? range.start : range.end) * ppf }}>
+          {drag === 'in' ? 'In' : 'Out'} {frameReadout(p.starts, drag === 'in' ? range.start : range.end - 1)}
+        </b>
+      )}
+    </>
+  )
+}
 
 function PlayheadFlag(p: { starts: number[]; ppf: number }): ReactNode {
   const ph = useProjectStore((s) => s.project?.session.playhead ?? 0)

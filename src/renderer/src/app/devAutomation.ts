@@ -4,7 +4,7 @@
  * Never active in normal use.
  */
 import { useProjectStore } from '@/state/projectStore'
-import { cameraActions, initCameras } from '@/camera/manager'
+import { cameraActions, initCameras, useLensStore } from '@/camera/manager'
 import { useCameraStore } from '@/state/cameraStore'
 import { captureFrame } from '@/state/capture'
 import { addTrack, setActiveTrack, setPlayhead, updateDeflicker, updateOnion, togglePinnedOnion } from '@/state/actions'
@@ -35,7 +35,7 @@ type Step =
   | { viewerDrag: { from: { x: number; y: number }; to: { x: number; y: number }; shift?: boolean; midShot?: string } }
   | { viewerRightClick: { x: number; y: number } }
   | { viewerClick: { x: number; y: number } }
-  | { key: string; shift?: boolean }
+  | { key: string; shift?: boolean; alt?: boolean; ctrl?: boolean }
   | { camProp: { id: string; value: string } }
   | { onion: Record<string, unknown> }
   | { pinFirst: number }
@@ -48,6 +48,8 @@ type Step =
   | { select: number[] }
   | { shiftClick: { x: number; y: number } }
   | { logState: true }
+  /** Log the app's lens tracking (homed position / sequence) and the simulated lens position, if reported. */
+  | { logLens: true }
   | { setHold: { index: number; hold: number } }
   | { exportRun: Record<string, unknown> }
   | { clickText: string }
@@ -100,6 +102,18 @@ type Step =
   | { sampleLeft: { sel: string; times: number; ms: number } }
   /** Log the editor's panel sizes (prefs + rendered). */
   | { logPanels: true }
+  /** Log the In / Out play range, playhead, loop and playback mode (timeline tools). */
+  | { logRange: true }
+  /** Log the playhead + playback mode `times` times, every `ms` (to see where playback stops / loops). */
+  | { samplePlayhead: { times: number; ms: number } }
+  /** Log each shot's name, start and length (razor checks). */
+  | { logShots: true }
+  /** Log the bounding rect (CSS px) of every element matching `sel`. */
+  | { logRect: string }
+  /** Synthetic pointer event at window coords (CSS px) on the element there (hover previews, mid-drag shots). */
+  | { pointer: { type: string; x: number; y: number; button?: number } }
+  /** Fake pointer capture for synthetic pointers (see dragMarker) on / off. */
+  | { fakeCapture: boolean }
   | { quit: true }
 
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms))
@@ -205,10 +219,18 @@ export async function runDevScript(): Promise<void> {
         const outs = await runExport(
           getProject(),
           { mode: 'video', videoFormat: 'mp4', imageFormat: 'png', size: 1920, quality: 'high', range: {}, out: '', name: 'Test', ...s.exportRun } as never,
-          (pr) => (last = pr.label),
-          new AbortController().signal
+          (pr) => {
+            if (pr.stage === 'develop' && pr.done === pr.total) log(`EXPORT ${pr.label} after ${Math.round(performance.now() - t0)} ms`)
+            last = pr.label
+          },
+          new AbortController().signal,
+          (msg) => log(`EXPORT notice: ${msg}`)
         )
         log(`EXPORT done in ${Math.round(performance.now() - t0)} ms (${last}): ${outs.join(' | ')}`)
+      } else if ('logLens' in s) {
+        const l = useLensStore.getState()
+        const sim = useCameraStore.getState().properties.find((p) => p.id === 'simLensPosition')?.value ?? '-'
+        log(`LENS pos=${JSON.stringify(l.pos)} seq=${JSON.stringify(l.seq)} busy=${l.busy} sim=${sim} ui="${document.querySelector('.cam-lens')?.textContent ?? ''}" points=${JSON.stringify(getProject().focusPoints.map((f) => [f.name, f.lens ?? null, f.steps]))}`)
       } else if ('logState' in s) {
         const p = getProject()
         const ui = useUiStore.getState()
@@ -255,6 +277,54 @@ export async function runDevScript(): Promise<void> {
           await sleep(s.sampleLeft.ms)
         }
         log(`LEFT ${s.sampleLeft.sel}: ${xs.join(' ')}`)
+      } else if ('logRange' in s) {
+        const p = getProject()
+        const { usePlaybackStore } = await import('@/state/playback')
+        log(`RANGE ${JSON.stringify(p.session.playRange)} playhead=${p.session.playhead} loop=${usePlaybackStore.getState().loop} mode=${usePlaybackStore.getState().mode}`)
+      } else if ('samplePlayhead' in s) {
+        const { usePlaybackStore } = await import('@/state/playback')
+        const xs: string[] = []
+        for (let i = 0; i < s.samplePlayhead.times; i++) {
+          xs.push(`${getProject().session.playhead}${usePlaybackStore.getState().mode === 'idle' ? '.' : ''}`)
+          await sleep(s.samplePlayhead.ms)
+        }
+        log(`PLAYHEAD (. = stopped) ${xs.join(' ')}`)
+      } else if ('logRect' in s) {
+        const rs = Array.from(document.querySelectorAll(s.logRect)).map((el) => {
+          const b = el.getBoundingClientRect()
+          return `[${Math.round(b.left)},${Math.round(b.top)} ${Math.round(b.width)}x${Math.round(b.height)}]`
+        })
+        log(`RECT ${s.logRect}: ${rs.join(' ')}`)
+      } else if ('pointer' in s) {
+        const { type, x, y, button = 0 } = s.pointer
+        const el = document.elementFromPoint(x, y)
+        if (!el) throw new Error(`pointer: nothing at ${x},${y}`)
+        const Ev = type.startsWith('pointer') ? PointerEvent : MouseEvent
+        el.dispatchEvent(new Ev(type, { bubbles: true, cancelable: true, pointerId: 11, button, buttons: type.endsWith('up') ? 0 : type.endsWith('down') ? 1 : 0, clientX: x, clientY: y }))
+        await sleep(60)
+      } else if ('fakeCapture' in s) {
+        const proto = Element.prototype as Element & { __cap?: { set: typeof proto.setPointerCapture; has: typeof proto.hasPointerCapture; rel: typeof proto.releasePointerCapture }; __captured?: Element | null }
+        if (s.fakeCapture && !proto.__cap) {
+          proto.__cap = { set: proto.setPointerCapture, has: proto.hasPointerCapture, rel: proto.releasePointerCapture }
+          proto.setPointerCapture = function (this: Element) {
+            proto.__captured = this
+          }
+          proto.hasPointerCapture = function (this: Element) {
+            return proto.__captured === this
+          }
+          proto.releasePointerCapture = function () {
+            proto.__captured = null
+          }
+        } else if (!s.fakeCapture && proto.__cap) {
+          proto.setPointerCapture = proto.__cap.set
+          proto.hasPointerCapture = proto.__cap.has
+          proto.releasePointerCapture = proto.__cap.rel
+          delete proto.__cap
+        }
+      } else if ('logShots' in s) {
+        const p = getProject()
+        const st = shotStarts(p)
+        log(`SHOTS ${p.shots.map((sh, i) => `${sh.name}@${st[i]}+${Math.max(1, ...sh.tracks.map((t) => t.frames.reduce((a, f) => a + (f.gapBefore ?? 0) + f.hold, 0)))} tracks=[${sh.tracks.map((t) => `${t.name}${t.visible ? '' : '(hidden)'}`).join(',')}] splits=${JSON.stringify(sh.splits.map((k) => k.frame))}`).join(' | ')} active=${p.shots.find((x) => x.id === p.session.activeShotId)?.name} undo=${JSON.stringify(useProjectStore.getState().past.slice(-3).map((x) => x.label))}`)
       } else if ('logPanels' in s) {
         const pr = usePrefsStore.getState()
         const r = (sel: string): string => {
@@ -304,7 +374,7 @@ export async function runDevScript(): Promise<void> {
       } else if ('camProp' in s) await cameraActions.setProperty(s.camProp.id, s.camProp.value)
       else if ('viewerClick' in s) await viewerDrag({ from: s.viewerClick, to: s.viewerClick })
       else if ('key' in s) {
-        window.dispatchEvent(new KeyboardEvent('keydown', { code: s.key, key: s.key, shiftKey: !!s.shift, bubbles: true }))
+        window.dispatchEvent(new KeyboardEvent('keydown', { code: s.key, key: s.key, shiftKey: !!s.shift, altKey: !!s.alt, ctrlKey: !!s.ctrl, bubbles: true }))
         await sleep(50)
       } else if ('deflicker' in s) updateDeflicker(s.deflicker)
       else if ('lumaIdle' in s) {

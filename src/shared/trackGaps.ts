@@ -144,3 +144,55 @@ export function dropStart<T extends GapFrame>(frames: readonly T[], x: number, i
   }
   return Math.max(0, Math.floor(x))
 }
+
+/**
+ * Cuts a track's frames at shot frame `cut` (razor). Frames before it stay (`keep`), frames from it on go to
+ * `rest`; a held frame that spans the cut is split into two placements of the same image (the second half gets
+ * `newId()` and no gap). `restStart` = where the first `rest` frame starts (shot frames, before the cut is
+ * re-based). Gaps between frames are kept; the caller sets the first rest frame's gap.
+ */
+export function cutFrames<T extends GapFrame & { id: string }>(
+  frames: readonly T[],
+  cut: number,
+  newId: () => string
+): { keep: T[]; rest: T[]; restStart: number } {
+  const keep: T[] = []
+  const rest: T[] = []
+  let restStart = -1
+  let acc = 0
+  for (const f of frames) {
+    acc += gapOf(f)
+    const s = acc
+    acc += f.hold
+    if (acc <= cut) keep.push({ ...f })
+    else if (s >= cut) {
+      if (restStart < 0) restStart = s
+      rest.push({ ...f })
+    } else {
+      keep.push({ ...f, hold: cut - s })
+      const second = { ...f, id: newId(), hold: acc - cut }
+      delete second.gapBefore
+      restStart = cut
+      rest.push(second)
+    }
+  }
+  return { keep, rest, restStart }
+}
+
+/**
+ * Slip: moves a whole track (all its frames, keeping their relative timing) by `delta` project frames, by changing
+ * the first frame's leading gap. Never further left than the shot start; returns the delta actually applied.
+ */
+export function slipFrames(frames: GapFrame[], delta: number): number {
+  const first = frames[0]
+  if (!first) return 0
+  const g = gapOf(first)
+  const d = Math.max(-g, Math.round(delta))
+  if (d) setGap(first, g + d)
+  return d
+}
+
+/** Smallest slip delta allowed for a track (its first frame can't go left of the shot start). */
+export function slipMin(frames: readonly GapFrame[]): number {
+  return frames.length ? -gapOf(frames[0]) : 0
+}

@@ -1,13 +1,20 @@
-/** Focus panel: live-view zoom, peaking, focus drive nudges, AF, saved focus points, lens step counter. */
+/** Focus panel: live-view zoom, peaking, focus drive nudges, AF, lens homing, saved focus points. */
 import { useState, type ReactNode } from 'react'
 import { PROP } from '@shared/camera'
 import { Button, Panel, Row, Segmented, Toggle, cx } from '@/ui/primitives'
 import { useCameraStore } from '@/state/cameraStore'
 import { useUiStore } from '@/state/uiStore'
 import { useProject } from '@/state/selectors'
-import { cameraActions, setFocusReference, useLensStore } from '@/camera/manager'
-import { findProp, optionLabel } from '@/camera/propUtils'
-import { deleteFocusPoint, recallFocusPoint, saveFocusPoint } from '@/state/focusPoints'
+import { cameraActions, cancelLensSequence, homeLens, useLensStore } from '@/camera/manager'
+import { findProp, formatLensSteps, lensUnits, optionLabel } from '@/camera/propUtils'
+import { toast } from '@/state/uiStore'
+import {
+  deleteFocusPoint,
+  isApproximateFocusPoint,
+  recallFocusPoint,
+  saveFocusPoint,
+  updateFocusPointLens
+} from '@/state/focusPoints'
 import { useHotkey } from '@/app/hotkeys'
 import { InlineName } from './Popover'
 import './camera.css'
@@ -23,7 +30,16 @@ const NUDGES: { step: number; label: string; key: string }[] = [
 const SIZE = ['', 'small', 'medium', 'large']
 
 const fmtCoord = (v: number): string => v.toFixed(2).replace(/^0/, '')
-const fmtSteps = (n: number): string => (n > 0 ? `+${n}` : String(n))
+
+const HOME_TIP =
+  'Drive the focus all the way to the near end stop (closest focus), so the app knows exactly where the lens is. ' +
+  'Takes a few seconds and loses the current focus: refocus with the nudge buttons afterwards. ' +
+  'Needed before saving a focus point after autofocus; recalling a point homes by itself.'
+
+/** Homes from the panel, then tells the user what to do next. */
+async function homeFromPanel(): Promise<void> {
+  if (await homeLens()) toast('Lens homed at the near stop. Focus with the nudge buttons (not AF), then save the point')
+}
 
 export function FocusPanel(): ReactNode {
   const project = useProject()
@@ -32,14 +48,23 @@ export function FocusPanel(): ReactNode {
   const center = useCameraStore((s) => s.lvZoomCenter)
   const afMode = useCameraStore((s) => findProp(s.properties, PROP.afMode))
   const peaking = useUiStore((s) => s.peaking)
-  const lensSteps = useLensStore((s) => s.steps)
+  const lensPos = useLensStore((s) => s.pos)
   const lensBusy = useLensStore((s) => s.busy)
+  const seq = useLensStore((s) => s.seq)
   const [naming, setNaming] = useState(false)
+  const [askHome, setAskHome] = useState(false)
 
   const caps = connected?.caps
   const canDrive = !!caps?.focusDrive
+  // Connected camera without focus drive (webcam, non-Canon gphoto2 body): no nudge / home controls at all.
+  const noDrive = !!connected && !canDrive
   const drive = (step: number): void => {
-    if (canDrive) void cameraActions.driveFocus(step)
+    if (canDrive && !seq) void cameraActions.driveFocus(step)
+  }
+  const startSave = (): void => {
+    // Without a known lens position the point could only remember its zoom: offer to home first.
+    if (canDrive && !lensPos) setAskHome(true)
+    else setNaming(true)
   }
 
   useHotkey('Comma', 'Focus nearer (small)', () => drive(-1), true)
@@ -86,46 +111,113 @@ export function FocusPanel(): ReactNode {
         <Button
           size="sm"
           variant="ghost"
-          disabled={!connected}
+          disabled={!connected || !!seq}
           onClick={() => void cameraActions.autoFocus()}
-          title="Run autofocus once (lens must be set to AF). Makes the lens step counter unknown."
+          title="Run autofocus once (lens must be set to AF). The lens position becomes unknown until you home it again."
         >
           AF
         </Button>
       </div>
-      <div className={cx('cam-nudge', lensBusy > 0 && 'busy')}>
-        {NUDGES.map((n) => (
-          <button
-            key={n.step}
-            className="ui-btn s-sm"
-            disabled={!canDrive}
-            title={`Focus ${n.step < 0 ? 'nearer' : 'farther'} — ${SIZE[Math.abs(n.step)]} step  [${n.key}]`}
-            onClick={() => drive(n.step)}
-          >
-            {n.label}
-          </button>
-        ))}
-      </div>
-      <div className="cam-lens">
-        <span
-          className="dim"
-          title="Approximate lens position in small-step units, counted from the reference (set on connect or with Set reference). Camera SDKs have no absolute focus position."
-        >
-          {lensSteps == null ? 'lens position unknown (AF used)' : `lens ${fmtSteps(lensSteps)} steps`}
-        </span>
-        <Button size="sm" variant="ghost" disabled={!canDrive} onClick={setFocusReference} title="Use the current lens position as step 0">
-          Set reference
-        </Button>
-      </div>
+      {noDrive ? (
+        <div className="cam-empty sm">This camera can't drive the focus from the app</div>
+      ) : (
+        <>
+          <div className={cx('cam-nudge', lensBusy > 0 && 'busy')}>
+            {NUDGES.map((n) => (
+              <button
+                key={n.step}
+                className="ui-btn s-sm"
+                disabled={!canDrive || !!seq}
+                title={`Focus ${n.step < 0 ? 'nearer' : 'farther'} — ${SIZE[Math.abs(n.step)]} step  [${n.key}]`}
+                onClick={() => drive(n.step)}
+              >
+                {n.label}
+              </button>
+            ))}
+          </div>
+          {seq ? (
+            <div className="cam-lens">
+              <span className="cam-lens-progress" title="Other focus moves wait until this finishes">
+                <span className="cam-lens-bar">
+                  <span style={{ width: `${Math.round((100 * seq.done) / Math.max(1, seq.total))}%` }} />
+                </span>
+                <span className="dim">
+                  {seq.label === 'Homing' ? 'Homing lens' : 'Recalling focus'}… {seq.done}/{seq.total}
+                </span>
+              </span>
+              <Button size="sm" variant="ghost" onClick={cancelLensSequence} title="Stop after the current step">
+                Stop
+              </Button>
+            </div>
+          ) : (
+            <div className="cam-lens">
+              <span
+                className="dim"
+                title={
+                  lensPos
+                    ? `Focus-drive steps out from the near end stop, per step size (L/M/S), about ${lensUnits(lensPos)} small steps. ` +
+                      'Every nudge is counted; autofocus makes it unknown.'
+                    : 'Unknown: the lens hasn\'t been homed since connecting, or autofocus moved it. Click Home lens.'
+                }
+              >
+                {lensPos ? `lens: ${formatLensSteps(lensPos)}` : canDrive ? 'lens position unknown' : 'lens position —'}
+              </span>
+              <Button size="sm" variant="ghost" disabled={!canDrive} onClick={() => void homeFromPanel()} title={HOME_TIP}>
+                Home lens
+              </Button>
+            </div>
+          )}
+        </>
+      )}
 
       <div className="cam-sub-head">
         <span className="muted">Saved focus points</span>
         {!naming && (
-          <button className="cam-link" disabled={!connected} onClick={() => setNaming(true)} title="Save the current zoom point and lens position">
+          <button
+            className="cam-link"
+            disabled={!connected || !!seq}
+            onClick={startSave}
+            title="Save the current zoom point and lens position"
+          >
             + Save current
           </button>
         )}
       </div>
+      {askHome && !naming && (
+        <div className="cam-fp-prompt">
+          <div>
+            The lens position is unknown (not homed yet, or autofocus moved it), so the point can't remember focus. Home the
+            lens, focus with the nudge buttons, then save.
+          </div>
+          <div className="cam-fp-prompt-row">
+            <Button
+              size="sm"
+              onClick={() => {
+                setAskHome(false)
+                void homeFromPanel()
+              }}
+              title={HOME_TIP}
+            >
+              Home lens
+            </Button>
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={() => {
+                setAskHome(false)
+                setNaming(true)
+              }}
+              title="Save only where to zoom; recalling won't touch the focus"
+            >
+              Save zoom only
+            </Button>
+            <span className="cam-spacer" />
+            <Button size="sm" variant="ghost" onClick={() => setAskHome(false)}>
+              Cancel
+            </Button>
+          </div>
+        </div>
+      )}
       {naming && (
         <InlineName
           placeholder="Name (e.g. Face)"
@@ -140,24 +232,47 @@ export function FocusPanel(): ReactNode {
         {project.focusPoints.length === 0 && !naming && <div className="cam-empty sm">Zoom in on a point, then “Save current”.</div>}
         {project.focusPoints.map((fp) => {
           const here = lvZoom === fp.zoom && Math.abs(center.x - fp.center.x) < 0.005 && Math.abs(center.y - fp.center.y) < 0.005
+          const approx = isApproximateFocusPoint(fp)
           return (
             <div
               key={fp.id}
               className={cx('cam-fp', here && 'active', !connected && 'disabled')}
-              onClick={() => connected && void recallFocusPoint(fp.id)}
+              onClick={() => connected && !seq && void recallFocusPoint(fp.id)}
               title={
-                fp.steps == null
-                  ? 'Recall: zoom to this point (no lens position saved)'
-                  : 'Recall: zoom to this point and drive the lens by the saved step difference (approximate)'
+                fp.lens
+                  ? 'Recall: zoom to this point, home the lens and drive it out to the saved position'
+                  : approx
+                    ? 'Saved before lens homing: recall only zooms to this point. Recall it, focus by hand, then ↻ to save an exact lens position'
+                    : 'Recall: zoom to this point (no lens position saved)'
               }
             >
               <span className="cam-fp-icon">◎</span>
               <span className="cam-fp-name">{fp.name}</span>
-              <span className="cam-fp-coords mono">
-                x {fmtCoord(fp.center.x)} · y {fmtCoord(fp.center.y)}
-                {fp.zoom > 1 ? ` · ${fp.zoom}×` : ''}
-                {fp.steps != null ? ` · ${fmtSteps(fp.steps)}` : ''}
+              {approx && <span className="cam-fp-approx">approximate</span>}
+              {/* The panel is narrow: with a lens position or badge, the x/y go to the tooltip so the name stays readable. */}
+              <span className="cam-fp-coords mono" title={`x ${fmtCoord(fp.center.x)} · y ${fmtCoord(fp.center.y)}`}>
+                {fp.lens || approx
+                  ? [fp.zoom > 1 ? `${fp.zoom}×` : '', fp.lens ? formatLensSteps(fp.lens) : ''].filter(Boolean).join(' · ')
+                  : `x ${fmtCoord(fp.center.x)} · y ${fmtCoord(fp.center.y)}${fp.zoom > 1 ? ` · ${fp.zoom}×` : ''}`}
               </span>
+              {canDrive && (
+                <button
+                  className={cx('cam-x', 'cam-fp-upd', approx && 'show')}
+                  disabled={!!seq}
+                  title={
+                    lensPos
+                      ? 'Store the current lens position in this point (keeps its name and zoom point)'
+                      : 'Store the current lens position in this point — home the lens and refocus first'
+                  }
+                  onClick={(e) => {
+                    e.stopPropagation()
+                    if (lensPos) updateFocusPointLens(fp.id)
+                    else setAskHome(true)
+                  }}
+                >
+                  ↻
+                </button>
+              )}
               <button
                 className="cam-x"
                 title="Delete focus point"

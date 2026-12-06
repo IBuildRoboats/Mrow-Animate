@@ -3,13 +3,16 @@ import {
   PROJECT_VERSION,
   PRESET_COLORS,
   TRACK_COLORS,
+  CAPTURE_STYLES,
   defaultSession,
+  type SessionState,
   type Project,
   type Shot,
   type SplitLine,
   type Track
 } from './project'
 import { migrateSplitLine } from './splitGeometry'
+import { sanitizeAlternateLanes } from './captureStyle'
 
 export const newId = (): string => nanoid(10)
 
@@ -92,6 +95,13 @@ export function migrateProject(raw: unknown): Project {
   merged.session.onion = { ...defaultSession().onion, ...(p.session?.onion ?? {}) }
   merged.session.guides = { ...defaultSession().guides, ...(p.session?.guides ?? {}) }
   merged.session.deflicker = { ...defaultSession().deflicker, ...(p.session?.deflicker ?? {}) }
+  // The old `autoAlternate` boolean (no UI) became the capture style drop-down.
+  const oldSession = (p.session ?? {}) as Partial<SessionState> & { autoAlternate?: boolean }
+  if (!oldSession.captureStyle || !CAPTURE_STYLES.includes(oldSession.captureStyle))
+    merged.session.captureStyle = oldSession.autoAlternate ? 'alternate' : 'normal'
+  delete (merged.session as SessionState & { autoAlternate?: boolean }).autoAlternate
+  if (!Array.isArray(merged.session.testShots)) merged.session.testShots = []
+  merged.session.alternateLanes = sanitizeAlternateLanes(merged.session.alternateLanes)
   if (!merged.shots?.length) merged.shots = base.shots
   // Projects from before the audio library have no audioAssets.
   if (!merged.audioAssets || typeof merged.audioAssets !== 'object') merged.audioAssets = {}

@@ -9,6 +9,7 @@ import { useProjectStore } from '@/state/projectStore'
 import { formatTimecode } from '@/state/selectors'
 import { setDefaultHold } from '@/state/actions'
 import { useUiStore } from '@/state/uiStore'
+import { usePrefsStore } from '@/state/prefsStore'
 import { goEnd, goStart, shortPlay, stepFrame, toggle, usePlaybackHotkeys, usePlaybackStore } from '@/state/playback'
 import { IconLoop, IconPause, IconPlay, IconStepBack, IconStepFwd, IconToEnd, IconToStart } from '@/panels/timeline/icons'
 import './transport.css'
@@ -18,6 +19,7 @@ export function TransportBar(): ReactNode {
   const mode = usePlaybackStore((s) => s.mode)
   const loop = usePlaybackStore((s) => s.loop)
   const setLoop = usePlaybackStore((s) => s.setLoop)
+  const audioScrub = usePrefsStore((s) => s.audioScrub)
   const shortPlayFrames = useUiStore((s) => s.shortPlayFrames)
   const defaultHold = useProjectStore((s) => s.project?.defaultHold ?? 1)
   const playing = mode === 'play'
@@ -53,10 +55,24 @@ export function TransportBar(): ReactNode {
             variant="ghost"
             className={cx('tb-loop', loop && 'on')}
             active={loop}
-            title={loop ? 'Loop on: playback loops the current shot; short play repeats' : 'Loop off'}
+            title={loop ? 'Loop on: playback loops the play range (Alt+I / Alt+O), or the current shot when none is set; short play repeats' : 'Loop off'}
             onClick={() => setLoop(!loop)}
           >
             <IconLoop />
+          </Button>
+          <Button
+            size="sm"
+            variant="ghost"
+            className={cx('tb-scrub', audioScrub && 'on')}
+            active={audioScrub}
+            title={
+              audioScrub
+                ? 'Audio scrubbing on: moving the playhead plays the sound under the frame'
+                : 'Audio scrubbing off: sound only while playing'
+            }
+            onClick={() => usePrefsStore.getState().set({ audioScrub: !audioScrub })}
+          >
+            <IconScrubAudio on={audioScrub} />
           </Button>
         </div>
         <div className="tb-group tb-short">
@@ -103,6 +119,16 @@ export function TransportBar(): ReactNode {
         <CaptureButton />
       </div>
     </div>
+  )
+}
+
+/** Speaker with sound waves (on) or a cross (off), drawn like the timeline icons (16 grid, currentColor). */
+function IconScrubAudio({ on }: { on: boolean }): ReactNode {
+  return (
+    <svg width={14} height={14} viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={1.5}>
+      <path d="M2 6h2.5L8 3v10L4.5 10H2z" fill="currentColor" stroke="none" />
+      {on ? <path d="M10.5 5.5a3.5 3.5 0 010 5M12.5 3.5a6.3 6.3 0 010 9" /> : <path d="M10.5 6l4 4M14.5 6l-4 4" />}
+    </svg>
   )
 }
 

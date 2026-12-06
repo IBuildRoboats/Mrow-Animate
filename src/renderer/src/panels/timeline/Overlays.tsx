@@ -6,6 +6,7 @@ import { useProjectStore } from '@/state/projectStore'
 import { HEADER_W, shotIndexAt } from './timelineMath'
 import type { MarkerDrag } from './Ruler'
 import { usePlaying, useSmoothLeft } from './smoothPlayhead'
+import { cleanRange } from '@/state/playback'
 
 /** Subscribes to the playhead on its own so lanes never re-render while playing/scrubbing. */
 export function PlayheadLayer(p: { shots: Shot[]; starts: number[]; ppf: number; laneTops: number[]; laneH: number }): ReactNode {
@@ -77,5 +78,17 @@ export function DropMarker(p: { x: number; top: number; height: number; copy: bo
     <div className={p.copy ? 'tl-dropmark copy' : 'tl-dropmark'} style={{ left: HEADER_W + p.x - 1, top: p.top, height: p.height }}>
       {p.copy && <span>+</span>}
     </div>
+  )
+}
+
+/** In / Out play range edges as thin lines down the lanes (the ruler shows the range itself). */
+export function PlayRangeLines(p: { ppf: number }): ReactNode {
+  const range = cleanRange(useProjectStore((s) => s.project?.session.playRange ?? null))
+  if (!range) return null
+  return (
+    <>
+      <div className="tl-rangeline" style={{ left: HEADER_W + range.start * p.ppf }} />
+      <div className="tl-rangeline" style={{ left: HEADER_W + range.end * p.ppf }} />
+    </>
   )
 }

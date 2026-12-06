@@ -735,3 +735,51 @@ button.cam-tile-sub:hover {
   gap: 8px;
   font-size: var(--fs-sm);
 }
+
+/* Focus panel: lens homing progress, "home first?" prompt, approximate (pre-homing) focus points */
+.cam-lens-progress {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 1;
+  min-width: 0;
+}
+.cam-lens-bar {
+  flex: 0 0 60px;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--panel-3);
+  overflow: hidden;
+}
+.cam-lens-bar > span {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+  transition: width 0.15s linear;
+}
+.cam-fp-prompt {
+  margin-top: 4px;
+  padding: 6px 8px;
+  border: 1px solid var(--accent);
+  border-radius: 4px;
+  background: var(--accent-soft);
+  font-size: var(--fs-sm);
+  color: var(--text-2);
+}
+.cam-fp-prompt-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+}
+.cam-fp-approx {
+  font-size: 10px;
+  color: var(--warn);
+  white-space: nowrap;
+}
+.cam-fp-upd:hover {
+  color: var(--accent);
+}
+.cam-fp-upd.show {
+  visibility: visible;
+}

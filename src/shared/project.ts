@@ -130,10 +130,23 @@ export interface FocusPoint {
   center: { x: number; y: number }
   zoom: number
   /**
-   * Lens position in focus-drive steps relative to the session reference (approximate: most camera
-   * SDKs have no absolute focus position, so recall replays the step difference).
+   * Legacy (points saved before lens homing): lens position in small-step units relative to an arbitrary
+   * per-session reference. Kept so old points still load; recall can't use it, the UI marks them "approximate".
+   * New points write null and use `lens`.
    */
   steps: number | null
+  /**
+   * Lens position measured from the near end stop: net focus-drive steps of each size since the lens was homed
+   * (+ = toward far). Recall homes the lens and replays these. Absent / null = no lens position saved.
+   */
+  lens?: LensSteps | null
+}
+
+/** Net focus-drive steps per step size (large = Near/Far 3, medium = 2, small = 1). Sizes are lens-dependent. */
+export interface LensSteps {
+  large: number
+  medium: number
+  small: number
 }
 
 export interface CameraPreset {
@@ -217,6 +230,14 @@ export interface GuideSettings {
   splitLines: boolean
 }
 
+/**
+ * Capture mode: 'normal' = straight through on the working track; 'alternate' = after each capture, switch to the
+ * other track of session.alternateLanes and shoot the same moment there (T2, T3, T2, …; needs 2+ tracks); 'test' = test shot into
+ * `.mrow/tests/`, nothing added to the timeline.
+ */
+export type CaptureStyle = 'normal' | 'alternate' | 'test'
+export const CAPTURE_STYLES: readonly CaptureStyle[] = ['normal', 'alternate', 'test']
+
 export interface SessionState {
   activeShotId: Id | null
   activeTrackId: Id | null
@@ -227,10 +248,22 @@ export interface SessionState {
   activePresetId: Id | null
   onion: OnionSettings
   guides: GuideSettings
-  /** Alternate T1/T2/... after each capture. */
-  autoAlternate: boolean
+  /** What the capture button / Enter does (see CaptureStyle). Replaces the old `autoAlternate` boolean. */
+  captureStyle: CaptureStyle
+  /** The two lanes (0-based track indexes, same in every shot) that 'alternate' switches between. */
+  alternateLanes: [number, number]
+  /**
+   * Test shots (files in `.mrow/tests/`), oldest first. Not project assets: never on the timeline. Kept in the
+   * session because undo restores everything but the session, and test shots must not come and go with undo.
+   */
+  testShots: FrameAsset[]
   /** Deflicker in frame view / playback (and the export default). */
   deflicker: DeflickerSettings
+  /**
+   * In / Out play range: half-open [start, end) in project frames (Out is the frame after the last one played).
+   * Space plays it (looping when Loop is on). Null = no range. Not undoable, like the playhead.
+   */
+  playRange: { start: number; end: number } | null
 }
 
 export const TRACK_COLORS = ['#3fb6b2', '#e0a03a', '#b47ce8', '#e06a8a', '#6aa8e0', '#9fcf5a']
@@ -302,7 +335,10 @@ export function defaultSession(): SessionState {
     activePresetId: null,
     onion: { enabled: true, lastN: 3, pinned: [], strength: 0.45, mode: 'blend', smartAverage: true },
     guides: { thirds: true, grid: false, center: false, safe: false, aspectMask: null, splitLines: true },
-    autoAlternate: false,
-    deflicker: defaultDeflicker()
+    captureStyle: 'normal',
+    alternateLanes: [0, 1],
+    testShots: [],
+    deflicker: defaultDeflicker(),
+    playRange: null
   }
 }

@@ -2,7 +2,7 @@
 import { create } from 'zustand'
 import type { Id } from '@shared/project'
 
-export type LibraryTab = 'storyboard' | 'all' | 'audio' | `track:${number}`
+export type LibraryTab = 'storyboard' | 'all' | 'tests' | 'audio' | `track:${number}`
 export type ViewMode = 'live' | 'frame' | 'toggle'
 
 interface UiState {
@@ -23,7 +23,10 @@ interface UiState {
   editingSplitLines: boolean
   /** Focus peaking overlay on the live view. */
   peaking: boolean
-  /** Library double-click preview: show this asset in the viewer (viewMode 'frame'). Null = frame under playhead. */
+  /**
+   * Library double-click preview: show this asset (or test shot, session.testShots) in the viewer (viewMode 'frame').
+   * Null = frame under playhead.
+   */
   previewAssetId: Id | null
   /** Next capture replaces this track-frame placement (retake). */
   retakeTarget: Id | null

@@ -11,6 +11,8 @@ export type OnionKind = 'auto' | 'pinned'
 export interface LaneHandlers {
   frameClick(id: Id, e: React.MouseEvent): void
   frameMenu(id: Id, e: React.MouseEvent): void
+  /** Right-click on empty lane space (a gap, or past the end). */
+  laneMenu(laneIndex: number, e: React.MouseEvent<HTMLDivElement>): void
   frameDragStart(id: Id, e: React.DragEvent): void
   eyeClick(assetId: Id): void
   laneClick(laneIndex: number, e: React.MouseEvent<HTMLDivElement>): void
@@ -42,10 +44,13 @@ interface Props {
   retakeId: Id | null
   active: boolean
   live: LiveSlot | null
+  /** Slip tool drag in progress on this lane: that shot's frames are drawn `offset` frames off. */
+  slip: { shotIndex: number; offset: number } | null
   handlers: LaneHandlers
 }
 
 const cellEnd = (c: CellModel): number => c.start + c.hold
+const slipOf = (slip: Props['slip'], shotIndex: number): number => (slip && slip.shotIndex === shotIndex ? slip.offset : 0)
 const runEnd = (r: RunModel): number => r.end
 
 export const VideoLane = memo(function VideoLane(p: Props): ReactNode {
@@ -72,6 +77,7 @@ export const VideoLane = memo(function VideoLane(p: Props): ReactNode {
       onContextMenu={(e) => {
         const cell = (e.target as HTMLElement).closest<HTMLElement>('[data-fid]')
         if (cell) h.frameMenu(cell.dataset.fid!, e)
+        else h.laneMenu(lane.index, e)
       }}
       onDragStart={(e) => {
         const cell = (e.target as HTMLElement).closest<HTMLElement>('[data-fid]')
@@ -96,7 +102,7 @@ export const VideoLane = memo(function VideoLane(p: Props): ReactNode {
         <div
           key={`${r.start}-${r.key}`}
           className="tl-run"
-          style={{ left: r.start * ppf, width: (r.end - r.start) * ppf - 1, background: r.color }}
+          style={{ left: (r.start + slipOf(p.slip, r.shotIndex)) * ppf, width: (r.end - r.start) * ppf - 1, background: r.color }}
           title={r.name}
         >
           {(r.end - r.start) * ppf > 24 && <span>{r.name}</span>}
@@ -104,12 +110,14 @@ export const VideoLane = memo(function VideoLane(p: Props): ReactNode {
       ))}
       {cells.map((c) => {
         const a = p.assets[c.assetId]
+        const off = slipOf(p.slip, c.shotIndex)
         return (
           <FrameCell
             key={c.id}
             id={c.id}
             assetId={c.assetId}
-            left={c.start * ppf}
+            left={(c.start + off) * ppf}
+            slipping={p.slip?.shotIndex === c.shotIndex}
             width={c.hold * ppf - 1}
             thumb={a ? fileUrl(joinPath(p.dir, a.thumb)) : null}
             number={c.frameIndex + 1}
@@ -148,13 +156,14 @@ interface CellProps {
   onion: OnionKind | null
   retake: boolean
   locked: boolean
+  slipping?: boolean
 }
 
 const FrameCell = memo(function FrameCell(p: CellProps): ReactNode {
   const tiny = p.width < 22
   return (
     <div
-      className={cx('tl-cell', p.selected && 'selected', p.retake && 'retake', p.onion && `onion-${p.onion}`, tiny && 'tiny')}
+      className={cx('tl-cell', p.selected && 'selected', p.retake && 'retake', p.onion && `onion-${p.onion}`, tiny && 'tiny', p.slipping && 'slipping')}
       data-fid={p.id}
       draggable={!p.locked}
       style={{ left: p.left, width: p.width }}

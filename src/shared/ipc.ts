@@ -40,6 +40,23 @@ export interface BridgeStatus {
 
 export type RenameResult = 'ok' | 'missing' | 'exists'
 
+/** 'raw': developed from the sensor data (LibRaw); 'embedded': the camera's full-size JPEG inside the RAW file. */
+export type RawDevelopSource = 'raw' | 'embedded'
+
+export type RawDevelopResult =
+  | {
+      ok: true
+      source: RawDevelopSource
+      /** Size of the written image. */
+      width: number
+      height: number
+      /** Reused from an earlier export (the original hasn't changed). */
+      cached: boolean
+      /** Why LibRaw wasn't used, for an embedded fallback. */
+      note?: string
+    }
+  | { ok: false; error: string }
+
 /** API exposed on `window.mrow` by the preload script. */
 export interface MrowApi {
   project: {
@@ -65,6 +82,11 @@ export interface MrowApi {
      * target is already there, 'missing' when the source isn't. Rejects paths that leave the project folder.
      */
     rename(projectDir: string, fromRel: string, toRel: string): Promise<RenameResult>
+    /**
+     * Deletes files inside the project's `.mrow/` folder (paths relative to the project; missing files are fine).
+     * Limited to `.mrow/` so a bad path can never delete captured frames (used for test shots).
+     */
+    removeScratch(projectDir: string, rels: string[]): Promise<void>
     /** Absolute path of a File dropped from Explorer ('' if it has none). */
     pathForFile(file: File): string
   }
@@ -90,6 +112,13 @@ export interface MrowApi {
     end(id: number): Promise<void>
     /** Stops and deletes what was written. */
     cancel(id: number): Promise<void>
+  }
+  raw: {
+    /**
+     * Develops a RAW original to a full-size 8-bit JPEG at `outAbs` (camera white balance, tones matched to the
+     * camera's JPEG), falling back to the RAW's embedded JPEG. Reuses `outAbs` while the original is unchanged.
+     */
+    develop(inAbs: string, outAbs: string): Promise<RawDevelopResult>
   }
   bridge: {
     status(): Promise<BridgeStatus>

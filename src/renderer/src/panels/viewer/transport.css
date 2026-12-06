@@ -34,7 +34,8 @@
 .tb-play {
   color: var(--text) !important;
 }
-.tb-loop.on {
+.tb-loop.on,
+.tb-scrub.on {
   color: var(--accent);
 }
 .tb-tc {

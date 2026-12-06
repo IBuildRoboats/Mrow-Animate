@@ -36,9 +36,11 @@ import {
   setAudioLaneMuted,
   setHold,
   setTrackFlags,
+  splitShotAt,
+  cutTarget,
   updateMarker
 } from '@/state/editOps'
-import { isPlaying, stop } from '@/state/playback'
+import { clearPlayRange, isPlaying, sessionRange, setPlayIn, setPlayOut, stop } from '@/state/playback'
 import { useContextMenu, usePrompt, type MenuItem } from './ContextMenu'
 import { IconEye, IconEyeOff, IconLock, IconPointer, IconRazor, IconSlip, IconUnlock } from './icons'
 import { VideoLane, type LaneHandlers, type LiveSlot, type OnionKind } from './VideoLane'
@@ -47,7 +49,9 @@ import { ShotsStrip } from './ShotsStrip'
 import { VolumeDial } from './VolumeDial'
 import { addAudioLane, deleteAudioLane, renameAudioLane, setAudioLaneGain } from '@/audio/audioOps'
 import { StoryboardLane, AudioLaneBody } from './StoryboardLane'
-import { DropMarker, MarkerLines, PlayheadLayer } from './Overlays'
+import { DropMarker, MarkerLines, PlayheadLayer, PlayRangeLines } from './Overlays'
+import { ToolOverlay, type SlipPreview } from './ToolOverlay'
+import { setTimelineTool, useTimelineTool } from './tools'
 import {
   AUDIO_LANE_H,
   HEADER_W,
@@ -58,6 +62,7 @@ import {
   PPF_MIN,
   SB_LANE_H,
   VIDEO_LANE_H,
+  boundaryAtX,
   buildLanes,
   clampPpf,
   frameAtX,
@@ -70,6 +75,7 @@ import {
   timeToFrame,
   visibleWindow
 } from './timelineMath'
+import { AlternateLiveMark } from '@/panels/camera/AlternateLiveMark'
 import './timeline.css'
 
 const EMPTY: never[] = []
@@ -139,6 +145,8 @@ export function Timeline(): ReactNode {
   const [markerDrag, setMarkerDrag] = useState<MarkerDrag | null>(null)
   const [renamingShot, setRenamingShot] = useState<Id | null>(null)
   const [renamingTrack, setRenamingTrack] = useState<Id | null>(null)
+  const tool = useTimelineTool((s) => s.tool)
+  const [slip, setSlip] = useState<SlipPreview | null>(null)
 
   const scrollRef = useRef<HTMLDivElement>(null)
   const ppfRef = useRef(ppf)
@@ -348,6 +356,40 @@ export function Timeline(): ReactNode {
     [ask]
   )
 
+  /** Frame boundary nearest the pointer on a video lane (razor cuts land on boundaries). */
+  const boundaryAtLane = useCallback((e: React.MouseEvent): number => {
+    const lane = (e.target as HTMLElement).closest('.tl-vlane') ?? e.currentTarget
+    return boundaryAtX(e.clientX - lane.getBoundingClientRect().left, ppfRef.current)
+  }, [])
+
+  const splitShotItem = useCallback((boundary: number): MenuItem => {
+    const t = cutTarget(getProject(), boundary)
+    return {
+      label: t ? `Split ${t.shot.name} here` : 'Split shot here',
+      hint: t ? `new shot from frame ${t.inShot + 1}` : 'not at a shot start / end',
+      disabled: !t,
+      onSelect: () => void splitShotAt(boundary)
+    }
+  }, [])
+
+  /** Right-click on empty video lane space (or anywhere with the Razor / Slip tool). */
+  const laneMenuItems = useCallback(
+    (boundary: number, laneIndex: number): MenuItem[] => {
+      const p = getProject()
+      const f = Math.max(0, boundary)
+      const track = p.shots[shotAt(p, f).shotIndex]?.tracks[laneIndex]
+      return [
+        { heading: track ? `${p.shots[shotAt(p, f).shotIndex].name} · ${track.name}` : `Track ${laneIndex + 1}` },
+        splitShotItem(boundary),
+        { separator: true },
+        { label: 'Set In here', hint: 'Alt+I', onSelect: () => setPlayIn(f) },
+        { label: 'Set Out here', hint: 'Alt+O', onSelect: () => setPlayOut(Math.max(0, f - 1)) },
+        { label: 'Clear play range', hint: 'Alt+X', disabled: !sessionRange(p), onSelect: () => clearPlayRange() }
+      ]
+    },
+    [splitShotItem]
+  )
+
   const handlers: LaneHandlers = useMemo(
     () => ({
       frameClick(id, e) {
@@ -396,6 +438,7 @@ export function Timeline(): ReactNode {
         const holds = new Set(ids.map((x) => locateFrame(p, x)?.frame.hold))
         const sameHold = holds.size === 1 ? [...holds][0] : undefined
         const { clientX, clientY } = e
+        const cutAt = boundaryAtLane(e)
         const items: MenuItem[] = [
           { heading: many ? `${ids.length} frames` : `${name} · ${loc.shot.name} · ${loc.track.name}` },
           {
@@ -438,6 +481,7 @@ export function Timeline(): ReactNode {
           { label: 'Hold custom…', onSelect: () => askHold(ids, clientX, clientY, sameHold ?? loc.frame.hold) },
           { separator: true },
           { label: many ? `Duplicate ${ids.length} frames` : 'Duplicate', hint: 'Ctrl+D', onSelect: () => duplicateFrames(ids) },
+          splitShotItem(cutAt),
           { label: many ? `Delete ${ids.length} frames` : 'Delete', hint: 'Del · leaves a gap', danger: true, onSelect: () => deleteFrames(ids) },
           {
             label: many ? `Ripple delete ${ids.length} frames` : 'Ripple delete',
@@ -475,6 +519,11 @@ export function Timeline(): ReactNode {
         e.dataTransfer.setData(MIME_FRAMES, JSON.stringify(ids))
         e.dataTransfer.effectAllowed = 'copyMove'
         draggingRef.current = new Set(ids)
+      },
+
+      laneMenu(laneIndex, e) {
+        e.preventDefault()
+        openMenu(e, laneMenuItems(boundaryAtLane(e), laneIndex))
       },
 
       eyeClick(assetId) {
@@ -531,10 +580,23 @@ export function Timeline(): ReactNode {
         if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDropIfChanged(null)
       }
     }),
-    [dropTarget, setDropIfChanged, openMenu, askHold, previewAsset, showInLibrary]
+    [dropTarget, setDropIfChanged, openMenu, askHold, previewAsset, showInLibrary, boundaryAtLane, splitShotItem, laneMenuItems]
   )
 
   // Storyboard lane drops (library items → pins).
+  const onRulerMenu = useCallback(
+    (frame: number, e: React.MouseEvent) => {
+      const has = !!sessionRange(getProject())
+      openMenu(e, [
+        { heading: `Play range · frame ${frameReadout(starts, frame)}` },
+        { label: 'Set In here', hint: 'Alt+I at the playhead', onSelect: () => setPlayIn(frame) },
+        { label: 'Set Out here', hint: 'Alt+O at the playhead', onSelect: () => setPlayOut(frame) },
+        { label: 'Clear play range', hint: 'Alt+X', disabled: !has, onSelect: () => clearPlayRange() }
+      ])
+    },
+    [openMenu, starts]
+  )
+
   const sbTimeAt = useCallback(
     (e: React.DragEvent<HTMLDivElement>) => {
       const r = e.currentTarget.getBoundingClientRect()
@@ -723,9 +785,16 @@ export function Timeline(): ReactNode {
     setInsertIndex(loc.frameIndex)
     toast(`Next capture inserts before ${frameName(p, loc.frame.id)}`)
   })
-  useHotkey('Escape', 'Stop / clear selection, insert point, retake', () => {
+  useHotkey('KeyV', 'Timeline: Select tool', () => setTimelineTool('select'))
+  useHotkey('KeyC', 'Timeline: Razor tool (split shots)', () => setTimelineTool('razor'))
+  useHotkey('KeyY', 'Timeline: Slip tool (shift a track inside its shot)', () => setTimelineTool('slip'))
+  useHotkey('Escape', 'Stop / back to Select / clear selection, insert point, retake', () => {
     if (isPlaying()) {
       stop()
+      return
+    }
+    if (useTimelineTool.getState().tool !== 'select') {
+      setTimelineTool('select')
       return
     }
     const ui = useUiStore.getState()
@@ -748,13 +817,25 @@ export function Timeline(): ReactNode {
       <div className="tl-head">
         <span className="tl-title">Timeline</span>
         <div className="tl-tools">
-          <Button size="sm" variant="ghost" active title="Select / move (V)">
+          <Button size="sm" variant="ghost" active={tool === 'select'} onClick={() => setTimelineTool('select')} title="Select / move (V)">
             <IconPointer />
           </Button>
-          <Button size="sm" variant="ghost" disabled title="Slip (coming soon)">
+          <Button
+            size="sm"
+            variant="ghost"
+            active={tool === 'slip'}
+            onClick={() => setTimelineTool('slip')}
+            title="Slip (Y): drag a track left / right inside its shot to shift its timing (Esc = Select)"
+          >
             <IconSlip />
           </Button>
-          <Button size="sm" variant="ghost" disabled title="Razor (coming soon)">
+          <Button
+            size="sm"
+            variant="ghost"
+            active={tool === 'razor'}
+            onClick={() => setTimelineTool('razor')}
+            title="Razor (C): click a video lane to split the shot there, all tracks (Esc = Select)"
+          >
             <IconRazor />
           </Button>
         </div>
@@ -834,6 +915,7 @@ export function Timeline(): ReactNode {
                 onMarkerDrag={onMarkerDrag}
                 onMarkerMenu={onMarkerMenu}
                 onMarkerEdit={onMarkerEdit}
+                onMenu={onRulerMenu}
               />
             </div>
           </div>
@@ -871,6 +953,7 @@ export function Timeline(): ReactNode {
                     <span className="tl-badge" style={{ background: track?.color ?? 'var(--raised)' }}>
                       V{lane.index + 1}
                     </span>
+                    <AlternateLiveMark lane={lane.index} />
                     {track && renamingTrack === track.id ? (
                       <input
                         className="tl-rename"
@@ -934,6 +1017,7 @@ export function Timeline(): ReactNode {
                     retakeId={retakeId}
                     active={isActive}
                     live={lane.index === activeTrackIndex ? live : null}
+                    slip={slip?.lane === lane.index ? slip : null}
                     handlers={handlers}
                   />
                 </div>
@@ -993,6 +1077,20 @@ export function Timeline(): ReactNode {
             ))}
 
             <MarkerLines markers={markers} fps={fps} ppf={ppf} drag={markerDrag} readout={markerReadout} />
+            <PlayRangeLines ppf={ppf} />
+            {tool !== 'select' && (
+              <ToolOverlay
+                tool={tool}
+                shots={shots}
+                starts={starts}
+                ppf={ppf}
+                width={contentW}
+                laneCount={lanes.length}
+                laneH={VIDEO_LANE_H}
+                onSlip={setSlip}
+                onMenu={(b, li, e) => openMenu(e, laneMenuItems(b, li))}
+              />
+            )}
             <PlayheadLayer shots={shots} starts={starts} ppf={ppf} laneTops={laneTops} laneH={VIDEO_LANE_H} />
             {drop && <DropMarker {...drop} />}
           </div>

@@ -94,6 +94,8 @@ internal sealed class SimulatedSession : ICameraSession
         Add(PropIds.PictureStyle, "Picture style", PropertyGroups.Image, "Standard",
             Opts("Auto", "Standard", "Portrait", "Landscape", "Fine Detail", "Neutral", "Faithful", "Monochrome"));
         Add(PropIds.AfMode, "Focus mode", PropertyGroups.Focus, "MF", [], readOnly: true);
+        // Not something a real camera reports: lets you (and dev scripts) check focus-drive homing / recall.
+        Add(LensPropId, "Lens position (sim)", PropertyGroups.Focus, LensValue(_focus), [], readOnly: true);
         Add(PropIds.DriveMode, "Drive mode", PropertyGroups.Drive, "Single shooting",
             Opts("Single shooting", "High-speed continuous", "Low-speed continuous", "Self-timer: 10 sec", "Self-timer: 2 sec"));
         Add(PropIds.AeMode, "Shooting mode", PropertyGroups.Other, "M", [], readOnly: true);
@@ -307,10 +309,44 @@ internal sealed class SimulatedSession : ICameraSession
         return Task.CompletedTask;
     }
 
+    private const string LensPropId = "simLensPosition";
+
+    /// <summary>"180 / 400", plus which end stop the lens is resting on.</summary>
+    private static string LensValue(double focus)
+    {
+        var v = focus.ToString("0", CultureInfo.InvariantCulture) + " / " + SimScene.FocusRange.ToString("0", CultureInfo.InvariantCulture);
+        return focus <= 0 ? v + " (near stop)" : focus >= SimScene.FocusRange ? v + " (far stop)" : v;
+    }
+
+    /// <summary>Publishes the simulated lens position (read-only property) after focus drive / AF.</summary>
+    private void ReportLens()
+    {
+        CameraProperty changed;
+        lock (_gate)
+        {
+            var p = _props[LensPropId];
+            var v = LensValue(_focus);
+            if (p.Value == v) return;
+            p.Value = v;
+            changed = p.Clone();
+        }
+        _sink.PropertyChanged(changed);
+    }
+
     public Task DriveFocusAsync(int step)
     {
+        // Like a real lens the focus has hard end stops (0 = closest focus, FocusRange = infinity): driving into a
+        // stop moves nothing. Large steps cover the whole range in 16 steps, so homing can be tested.
         var amount = Math.Abs(step) switch { 1 => 1, 2 => 5, _ => 25 };
-        lock (_gate) _focus = Math.Clamp(_focus + Math.Sign(step) * amount, 0, SimScene.FocusRange);
+        double before, after;
+        lock (_gate)
+        {
+            before = _focus;
+            _focus = after = Math.Clamp(_focus + Math.Sign(step) * amount, 0, SimScene.FocusRange);
+        }
+        if (after != before && (after <= 0 || after >= SimScene.FocusRange))
+            Log.Info($"sim: lens reached the {(after <= 0 ? "near" : "far")} stop ({LensValue(after)})");
+        ReportLens();
         return Task.Delay(Math.Abs(step) * 15);
     }
 
@@ -325,6 +361,7 @@ internal sealed class SimulatedSession : ICameraSession
         await Task.Delay(point == null ? 350 : 450).ConfigureAwait(false);
         var depth = point == null ? SimScene.DefaultAfDepth : SimScene.DepthAt(point.X, point.Y, SceneTime);
         lock (_gate) _focus = depth;
+        ReportLens();
     }
 
     // ------------------------------------------------------------------ capture

@@ -1,0 +1,52 @@
+/* Capture-style drop-down next to the CAPTURE button (CaptureButton.tsx). */
+.cam-style-pick {
+  /* Fixed width so the transport bar doesn't shift when the style changes ("Alternate T1 / T2" is the longest). */
+  width: 132px;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: var(--fs-sm);
+}
+.cam-style-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.cam-style-chev {
+  flex: none;
+  color: var(--text-2);
+}
+.cam-style-pick.test {
+  border-color: var(--ok);
+  color: var(--ok);
+}
+/* Alternate picked but the shot has one track: it captures straight through until a second track exists. */
+.cam-style-pick.warn {
+  border-color: var(--warn);
+  color: var(--warn);
+}
+
+/* TEST SHOT: green so a test can't be mistaken for a real capture. */
+.cam-capture.test {
+  background: var(--ok);
+  border-color: var(--ok);
+  color: #0f1a12;
+}
+.cam-capture.test:hover:not(:disabled) {
+  background: #4fae69;
+  border-color: #4fae69;
+}
+
+/* Timeline lane header dot for the two tracks being alternated (AlternateLiveMark.tsx). A dot, not a "LIVE" pill,
+   because the lane header is narrow and the track name would be squeezed to "T…". */
+.tl-altlive {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  border: 1.5px solid var(--accent);
+  box-sizing: border-box;
+}
+/* Filled = the next capture lands on this track. */
+.tl-altlive.next {
+  background: var(--accent);
+  box-shadow: 0 0 0 2px var(--accent-soft);
+}

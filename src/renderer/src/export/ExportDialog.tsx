@@ -46,6 +46,8 @@ function ExportDialogBody(props: { close: () => void }): ReactNode {
   const [deflicker, setDeflicker] = useState(viewDf.enabled)
   const [outByMode, setOutByMode] = useState<Partial<Record<ExportMode, string>>>({})
   const [phase, setPhase] = useState<Phase>({ kind: 'idle' })
+  /** Which RAW frames couldn't be developed (from the last run). */
+  const [notice, setNotice] = useState<string | null>(null)
   const abort = useRef<AbortController | null>(null)
 
   const range = rangeKind === 'shot' ? { shotIndex: activeShotIndex } : {}
@@ -101,10 +103,13 @@ function ExportDialogBody(props: { close: () => void }): ReactNode {
     const opt: ExportOptions = { mode, videoFormat, imageFormat, size: sizeValue, quality, range, out, name: baseName, deflickerRadius: deflicker ? viewDf.radius : 0 }
     const ctl = new AbortController()
     abort.current = ctl
-    const t0 = performance.now()
-    setPhase({ kind: 'running', progress: { done: 0, total: mode === 'tracks' ? frames * lanes : frames, label: 'Starting…' }, t0 })
+    setNotice(null)
+    setPhase({ kind: 'running', progress: { done: 0, total: mode === 'tracks' ? frames * lanes : frames, label: 'Starting…' }, t0: performance.now() })
+    // The time estimate restarts when RAW development hands over to encoding.
+    const onProgress = (progress: ExportProgress): void =>
+      setPhase((ph) => ({ kind: 'running', progress, t0: ph.kind === 'running' && ph.progress.stage === progress.stage ? ph.t0 : performance.now() }))
     try {
-      const outputs = await runExport(p, opt, (progress) => setPhase({ kind: 'running', progress, t0 }), ctl.signal)
+      const outputs = await runExport(p, opt, onProgress, ctl.signal, setNotice)
       setPhase({ kind: 'done', outputs })
     } catch (e) {
       if (e instanceof Error && e.name === 'AbortError') {
@@ -224,7 +229,10 @@ function ExportDialogBody(props: { close: () => void }): ReactNode {
           </div>
 
           {hasRaw && Math.max(dims.w, dims.h) > 1920 && (
-            <div className="ex-warn">Some frames are RAW: they export from their 1920px previews, so they'll be softer at this size.</div>
+            <div className="ex-note">
+              RAW frames are developed at full size first (camera white balance, matched to the camera's JPEG look). That takes a
+              couple of seconds per frame the first time; later exports reuse them.
+            </div>
           )}
           {audioClips > 0 && (
             <div className="ex-note">
@@ -244,6 +252,7 @@ function ExportDialogBody(props: { close: () => void }): ReactNode {
         </fieldset>
 
         {phase.kind === 'running' && <ProgressBar progress={phase.progress} t0={phase.t0} />}
+        {notice && phase.kind !== 'idle' && <div className="ex-warn">{notice}</div>}
         {phase.kind === 'error' && <div className="ex-error">Export failed: {phase.message}</div>}
         {phase.kind === 'done' && (
           <div className="ex-done">

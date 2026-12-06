@@ -13,6 +13,8 @@ export interface Prefs {
   panelLeft: number
   panelRight: number
   panelBottom: number
+  /** Play the sound under the playhead for a moment whenever it moves while not playing (transport bar speaker button). */
+  audioScrub: boolean
 }
 
 /** Allowed panel sizes (px); the editor also keeps the viewer at a usable size when the window is small. */
@@ -27,7 +29,8 @@ export const DEFAULT_PREFS: Prefs = {
   showUnusedFrames: true,
   panelLeft: 260,
   panelRight: 300,
-  panelBottom: 290
+  panelBottom: 290,
+  audioScrub: true
 }
 export const LIVE_VIEW_SHUTOFF_MAX = 3600
 
@@ -45,7 +48,8 @@ export function sanitizePrefs(raw: unknown): Prefs {
     showUnusedFrames: typeof o.showUnusedFrames === 'boolean' ? o.showUnusedFrames : DEFAULT_PREFS.showUnusedFrames,
     panelLeft: panelSize(o, 'panelLeft'),
     panelRight: panelSize(o, 'panelRight'),
-    panelBottom: panelSize(o, 'panelBottom')
+    panelBottom: panelSize(o, 'panelBottom'),
+    audioScrub: typeof o.audioScrub === 'boolean' ? o.audioScrub : DEFAULT_PREFS.audioScrub
   }
 }
 

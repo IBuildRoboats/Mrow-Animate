@@ -25,6 +25,12 @@
   padding-right: 6px;
   border-right: 1px solid var(--border);
 }
+/* Active tool (ghost buttons would otherwise hide the active state). */
+.tl-tools .ui-btn.active {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--accent);
+}
 .tl-snap {
   display: flex;
   align-items: center;
@@ -744,4 +750,130 @@
   font-weight: 700;
   font-family: var(--mono);
   white-space: nowrap;
+}
+
+/* ---------- In / Out play range (ruler) ---------- */
+.tl-range-shade {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  background: rgba(0, 0, 0, 0.42);
+  pointer-events: none;
+  z-index: 1;
+}
+.tl-range-bar {
+  position: absolute;
+  top: 0;
+  height: 3px;
+  background: var(--accent);
+  pointer-events: none;
+  z-index: 1;
+}
+/* Bracket handles: "[" at In, "]" at Out (sitting inside the range). */
+.tl-range-h {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 7px;
+  box-sizing: border-box;
+  border: 2px solid var(--accent);
+  cursor: ew-resize;
+  z-index: 2;
+  touch-action: none;
+}
+.tl-range-h.in {
+  border-right: 0;
+}
+.tl-range-h.out {
+  border-left: 0;
+  transform: translateX(-100%);
+}
+.tl-range-h:hover,
+.tl-range-h.dragging {
+  background: var(--accent-soft);
+  border-color: #fff;
+}
+.tl-range-tag {
+  position: absolute;
+  top: 4px;
+  margin-left: 9px;
+  padding: 0 4px;
+  border-radius: 2px;
+  background: var(--accent);
+  color: var(--accent-text);
+  font: 700 10px/14px var(--mono);
+  white-space: nowrap;
+  pointer-events: none;
+  z-index: 4;
+}
+.tl-range-tag.out {
+  margin-left: -9px;
+  transform: translateX(-100%);
+}
+.tl-rangeline {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 0;
+  border-left: 1px dashed color-mix(in srgb, var(--accent) 70%, transparent);
+  z-index: 3;
+  pointer-events: none;
+}
+
+/* ---------- Razor / Slip tools (ToolOverlay.tsx) ---------- */
+.tl-tool {
+  position: absolute;
+  top: 0;
+  z-index: 4;
+}
+.tl-tool.razor {
+  cursor:
+    url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='22' height='22' viewBox='0 0 22 22'><path d='M6 1v20' stroke='black' stroke-width='3'/><path d='M6 1v20' stroke='white' stroke-width='1.2'/><path d='M10 3h9l-2 5h-7z' fill='white' stroke='black' stroke-width='1'/><circle cx='15.5' cy='5.3' r='1' fill='black'/></svg>")
+      6 11,
+    crosshair;
+}
+.tl-tool.slip {
+  cursor:
+    url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='24' height='18' viewBox='0 0 24 18'><path d='M8 2v14M16 2v14M1 9h22M4 6 1 9l3 3M20 6l3 3-3 3' fill='none' stroke='black' stroke-width='3'/><path d='M8 2v14M16 2v14M1 9h22M4 6 1 9l3 3M20 6l3 3-3 3' fill='none' stroke='white' stroke-width='1.2'/></svg>")
+      12 9,
+    ew-resize;
+}
+.tl-cutline {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  margin-left: -1px;
+  background: var(--accent);
+  box-shadow: 0 0 6px rgba(155, 92, 255, 0.7);
+  pointer-events: none;
+}
+.tl-cutline.bad {
+  background: var(--text-3);
+  box-shadow: none;
+  opacity: 0.6;
+}
+.tl-cutline span,
+.tl-sliptag {
+  position: absolute;
+  top: 2px;
+  left: 5px;
+  padding: 1px 5px;
+  border-radius: 3px;
+  background: var(--accent);
+  color: var(--accent-text);
+  font: 700 10px var(--mono);
+  white-space: nowrap;
+  pointer-events: none;
+}
+.tl-cutline.bad span {
+  background: var(--raised);
+  color: var(--text-2);
+}
+.tl-sliptag {
+  left: auto;
+  z-index: 5;
+}
+.tl-cell.slipping::after {
+  box-shadow: inset 0 0 0 2px var(--warn);
 }

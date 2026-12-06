@@ -360,3 +360,20 @@
   color: var(--accent);
   margin-left: 3px;
 }
+
+/* Test tab (TestShots.tsx): a note + "Delete all" instead of the unused / sort tools. */
+.lib-tests-tools {
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: nowrap;
+  font-size: var(--fs-sm);
+}
+.lib-tests-tools .dim {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+.lib-test .lib-name {
+  font-variant-numeric: tabular-nums;
+}

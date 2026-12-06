@@ -89,7 +89,7 @@ public static class Previews
         return oriented;
     }
 
-    private static SKBitmap ApplyOrigin(SKBitmap src, SKEncodedOrigin origin)
+    internal static SKBitmap ApplyOrigin(SKBitmap src, SKEncodedOrigin origin)
     {
         var swap = origin is SKEncodedOrigin.LeftTop or SKEncodedOrigin.RightTop or SKEncodedOrigin.RightBottom or SKEncodedOrigin.LeftBottom;
         var w = swap ? src.Height : src.Width;

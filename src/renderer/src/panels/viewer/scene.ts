@@ -68,7 +68,8 @@ export function frameSceneAt(p: Project, playhead: number, previewAssetId: strin
   if (!shot) return null
   const t1 = shot.tracks[0]
   if (previewAssetId) {
-    const a = p.assets[previewAssetId]
+    // Library previews can also be test shots (Library › Test), which aren't project assets.
+    const a = p.assets[previewAssetId] ?? p.session.testShots?.find((t) => t.id === previewAssetId)
     if (!a) return null
     return single(a, shotIndex, inShot, shot.id === p.session.activeShotId ? activeTrack(p) : t1)
   }

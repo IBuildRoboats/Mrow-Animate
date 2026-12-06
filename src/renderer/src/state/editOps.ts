@@ -4,10 +4,10 @@
  * Ops also clean up UI references (selection, retake target, preview, onion pins) to things they remove.
  */
 import { current, type Draft } from 'immer'
-import { dropTrackFromSplits } from '@shared/splits'
+import { cutSplits, dropTrackFromSplits } from '@shared/splits'
 import type { FrameAsset, Id, Marker, Project, Shot, StoryboardPin, Track, TrackFrame } from '@shared/project'
-import { MARKER_COLORS, frameIndexAt, frameStarts, gapOf, shotStarts, trackLength } from '@shared/project'
-import { insertBlock, removeFrames, setFrameHold, setGap } from '@shared/trackGaps'
+import { MARKER_COLORS, frameIndexAt, frameStarts, gapOf, shotLength, shotStarts, trackLength } from '@shared/project'
+import { cutFrames, insertBlock, removeFrames, setFrameHold, setGap, slipFrames, slipMin } from '@shared/trackGaps'
 import { newId } from '@shared/factory'
 import { getProject, mutate } from './projectStore'
 import { activeTrack, captureSlot, shotAt } from './selectors'
@@ -431,6 +431,124 @@ export function deleteTrack(trackId: Id, confirm: Confirm = defaultConfirm): boo
   })
   forgetFrames(gone)
   return true
+}
+
+// ---------------------------------------------------------------- razor / slip
+
+export interface ShotCut {
+  /** Where the shot is really cut (shot frames): `cut`, or the end of the last frame before it when every track has
+   *  empty space there (a shot can't end on a gap, so the new shot starts right after the last kept frame). */
+  at: number
+  /** Frames per track index that stay in the shot / move to the new shot (first gaps re-based to the new shot). */
+  keep: TrackFrame[][]
+  rest: TrackFrame[][]
+}
+
+/**
+ * Plans a razor cut of `shot` at shot frame `cut` (all tracks). Frames keep their place on the timeline: the new
+ * shot starts exactly where the kept part ends. Null when there'd be nothing on one side (the shot's start or end).
+ */
+export function planShotCut(shot: Shot, cut: number, makeId: () => Id = newId): ShotCut | null {
+  const c = Math.round(cut)
+  if (!(c > 0 && c < shotLength(shot))) return null
+  const parts = shot.tracks.map((t) => cutFrames(t.frames, c, makeId))
+  const at = Math.max(0, ...parts.map((x) => trackLength({ frames: x.keep })))
+  if (at <= 0 || parts.every((x) => !x.rest.length)) return null
+  for (const x of parts) if (x.rest[0]) setGap(x.rest[0], x.restStart - at)
+  return { at, keep: parts.map((x) => x.keep), rest: parts.map((x) => x.rest) }
+}
+
+/** Shot + shot frame a razor at project frame boundary `frame` would cut (null on a shot boundary / past the end). */
+export function cutTarget(p: Project, frame: number): { shot: Shot; shotIndex: number; inShot: number; at: number } | null {
+  const starts = shotStarts(p)
+  const f = Math.round(frame)
+  for (let i = p.shots.length - 1; i >= 0; i--) {
+    if (f < starts[i]) continue
+    const plan = planShotCut(p.shots[i], f - starts[i], () => 'preview')
+    return plan ? { shot: p.shots[i], shotIndex: i, inShot: f - starts[i], at: starts[i] + plan.at } : null
+  }
+  return null
+}
+
+/** Name for the second half of a cut shot: "Shot 1" -> "Shot 1 (2)" (the next free number). */
+function cutShotName(p: Project, name: string): string {
+  const base = name.replace(/\s+\(\d+\)$/, '')
+  const taken = new Set(p.shots.map((s) => s.name))
+  let n = 2
+  while (taken.has(`${base} (${n})`)) n++
+  return `${base} (${n})`
+}
+
+/**
+ * Razor: cuts the shot containing project frame boundary `frame` in two, for every track. Everything from the cut
+ * on becomes a new shot right after it with the same tracks (names, colours, flags), so every frame keeps its place
+ * on the timeline; per-frame splits are divided and re-based. A held frame across the cut becomes two placements.
+ * One undo step. Returns the new shot's id, or null if nothing was cut (a shot's start or end).
+ */
+export function splitShotAt(frame: number): Id | null {
+  const p = getProject()
+  const target = cutTarget(p, frame)
+  if (!target) return null
+  const { shot, shotIndex: si } = target
+  const plan = planShotCut(shot, target.inShot)
+  if (!plan) return null
+  const shotId = shot.id
+  const newShotId = newId()
+  const tracks: Track[] = shot.tracks.map((t, i) => ({
+    id: newId(),
+    name: t.name,
+    color: t.color,
+    visible: t.visible,
+    locked: t.locked,
+    frames: plan.rest[i]
+  }))
+  const trackMap = new Map(shot.tracks.map((t, i) => [t.id, tracks[i].id]))
+  const splits = cutSplits(shot.splits, plan.at, trackMap)
+  const name = cutShotName(p, shot.name)
+  const cutAbs = target.at
+  mutate(`Split ${shot.name}`, (d) => {
+    const ds = d.shots[si]
+    const ti = ds.tracks.findIndex((t) => t.id === d.session.activeTrackId)
+    const working = d.session.activeShotId === shotId && ti >= 0
+    const ins = d.session.insertIndex
+    const anchor = working && ins != null ? ds.tracks[ti].frames[ins]?.id : undefined
+    ds.tracks.forEach((t, i) => (t.frames = plan.keep[i]))
+    ds.splits = splits.keep
+    d.shots.splice(si + 1, 0, { id: newShotId, name, tracks, splits: splits.rest })
+    if (!working) return
+    // Working in this shot: the insert point (else the playhead) decides which half you keep working in.
+    const restIndex = anchor ? tracks[ti].frames.findIndex((f) => f.id === anchor) : -1
+    const toNew = anchor ? restIndex >= 0 : d.session.playhead >= cutAbs
+    if (!toNew) return
+    d.session.activeShotId = newShotId
+    d.session.activeTrackId = tracks[ti].id
+    d.session.insertIndex = restIndex >= 0 ? restIndex : null
+  })
+  toast(`Split ${shot.name}: ${name} starts at frame ${plan.at + 1}`)
+  return newShotId
+}
+
+/**
+ * Slip: shifts all of a track's frames in its shot by `delta` whole frames, keeping their relative timing (the first
+ * frame's leading gap changes). Can't go left of the shot start; going right may lengthen the shot. One undo step.
+ * Returns the delta applied.
+ */
+export function slipTrack(trackId: Id, delta: number): number {
+  const found = findTrack(getProject(), trackId)
+  if (!found || !found.track.frames.length) return 0
+  if (found.track.locked) {
+    toast('Track is locked')
+    return 0
+  }
+  const d0 = Math.max(slipMin(found.track.frames), Math.round(delta))
+  if (!d0) return 0
+  mutate(`Slip ${found.track.name} ${d0 > 0 ? '+' : ''}${d0}`, (d) =>
+    preserveInsertPoint(d, () => {
+      const t = draftTrack(d, trackId)
+      if (t) slipFrames(t.frames, d0)
+    })
+  )
+  return d0
 }
 
 // ---------------------------------------------------------------- markers

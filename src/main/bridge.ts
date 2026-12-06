@@ -5,6 +5,21 @@ import { join } from 'node:path'
 import { randomBytes } from 'node:crypto'
 import type { BridgeStatus } from '@shared/ipc'
 
+/** The bridge exe: resources/bridge in the packaged app, the dotnet build output in development. */
+export function bridgeExePath(): string | null {
+  // Development: run a bridge built elsewhere (e.g. `dotnet build -o` while bin/Debug is locked by a running copy).
+  const override = app.isPackaged ? undefined : process.env['MROW_BRIDGE_EXE']
+  if (override) return existsSync(override) ? override : null
+  const exe = process.platform === 'win32' ? 'MrowBridge.exe' : 'MrowBridge'
+  const candidates = app.isPackaged
+    ? [join(process.resourcesPath, 'bridge', exe)]
+    : [
+        join(app.getAppPath(), 'bridge', 'MrowBridge', 'bin', 'Debug', 'net8.0', exe),
+        join(app.getAppPath(), 'bridge', 'MrowBridge', 'bin', 'Release', 'net8.0', exe)
+      ]
+  return candidates.find((p) => existsSync(p)) ?? null
+}
+
 /**
  * Spawns and supervises the .NET camera bridge (bridge/MrowBridge).
  * The bridge prints `{"event":"ready","port":N}` on stdout once its WebSocket server is listening.
@@ -25,24 +40,13 @@ export class BridgeManager {
     })
   }
 
-  private exePath(): string | null {
-    const exe = process.platform === 'win32' ? 'MrowBridge.exe' : 'MrowBridge'
-    const candidates = app.isPackaged
-      ? [join(process.resourcesPath, 'bridge', exe)]
-      : [
-          join(app.getAppPath(), 'bridge', 'MrowBridge', 'bin', 'Debug', 'net8.0', exe),
-          join(app.getAppPath(), 'bridge', 'MrowBridge', 'bin', 'Release', 'net8.0', exe)
-        ]
-    return candidates.find((p) => existsSync(p)) ?? null
-  }
-
   private setStatus(s: BridgeStatus): void {
     this.status = s
     this.getWindow()?.webContents.send('bridge:status', s)
   }
 
   async start(): Promise<void> {
-    const exe = this.exePath()
+    const exe = bridgeExePath()
     if (!exe) {
       this.setStatus({
         state: 'missing',

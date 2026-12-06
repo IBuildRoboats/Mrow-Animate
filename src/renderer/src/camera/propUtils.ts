@@ -2,8 +2,8 @@
  * Pure helpers for camera properties, presets, capture paths and focus stepping.
  * No stores, no DOM, no aliases — unit-tested in propUtils.test.ts.
  */
-import { PROP, type CameraProperty } from '../../../shared/camera'
-import type { CameraPreset } from '../../../shared/project'
+import { PROP, type CameraDriverKind, type CameraProperty } from '../../../shared/camera'
+import type { CameraPreset, LensSteps } from '../../../shared/project'
 
 // ---------------------------------------------------------------------------------------------
 // Property options
@@ -249,8 +249,9 @@ export function toRelative(projectDir: string, abs: string): string {
 // Focus drive
 
 /**
- * Approximate size of each focus-drive step in "small step" units. Camera SDKs only expose
- * near/far 1-2-3 with no absolute position, so step tracking and focus-point recall are estimates.
+ * Rough size of each focus-drive step in "small step" units: only for showing an approximate distance. The real
+ * ratio depends on the lens (and Canon doesn't document it), so lens positions are tracked as separate per-size
+ * counts (LensSteps) and replayed in exactly the same sizes, never converted through this table.
  */
 export const FOCUS_STEP_UNITS: Record<number, number> = { 1: 1, 2: 5, 3: 25 }
 
@@ -271,6 +272,89 @@ export function planFocusSteps(diff: number): number[] {
     }
   }
   return out
+}
+
+/**
+ * Homing drives the lens to the NEAR end stop (closest focus). Stop-motion sets sit close to the camera, so their
+ * focus is a short drive out from the near stop: fewer steps to replay means less accumulated step error than
+ * counting all the way back from infinity. Many AF lenses also travel past infinity (overtravel for temperature
+ * compensation), so the infinity end is a less meaningful reference. Step sign: negative = near, positive = far.
+ */
+export const HOME_DIR = -1
+
+export const ZERO_LENS: LensSteps = { large: 0, medium: 0, small: 0 }
+
+const SIZE_KEY: Record<number, keyof LensSteps> = { 1: 'small', 2: 'medium', 3: 'large' }
+
+/**
+ * Large steps used to home. The simulated lens has a 400-unit range with 25-unit large steps (16 steps end to
+ * end). Canon doesn't publish how many "Near 3" steps a lens's full range takes: 30 is a generous estimate for
+ * kit / STM zooms (overshoot is harmless, the lens just stops at the end). Raise it if a homed lens isn't at the
+ * stop (e.g. a macro lens with a long focus throw).
+ */
+export function homeStepCount(driver: CameraDriverKind | undefined): number {
+  return driver === 'simulated' ? 20 : 30
+}
+
+/**
+ * Pause after a drive step before the next one. Canon bodies acknowledge the command before the lens has finished
+ * moving, and a command sent while it's still moving can be dropped, which would make the step count wrong.
+ * The simulator moves instantly.
+ */
+export function focusSettleMs(step: number, driver: CameraDriverKind | undefined): number {
+  if (driver === 'simulated') return 0
+  return [0, 60, 120, 250][Math.min(3, Math.abs(step))] ?? 0
+}
+
+/**
+ * Lens position after one drive step. When no count points away from the stop any more (all <= 0), the lens has
+ * been driven at least as far back as it went out, so it is sitting on the stop: snap to zero. Without that, steps
+ * "into" the stop that didn't move the lens would be subtracted from later moves out.
+ */
+export function addLensStep(pos: LensSteps, step: number): LensSteps {
+  const key = SIZE_KEY[Math.min(3, Math.abs(step))]
+  if (!key || step === 0) return pos
+  const next = { ...pos, [key]: pos[key] - HOME_DIR * Math.sign(step) }
+  return next.large <= 0 && next.medium <= 0 && next.small <= 0 ? { ...ZERO_LENS } : next
+}
+
+export function isZeroLens(p: LensSteps): boolean {
+  return p.large === 0 && p.medium === 0 && p.small === 0
+}
+
+/**
+ * Drive steps that take a homed lens (at the stop) to `pos`: every move away from the stop first (large to small),
+ * then the moves back toward it. Outward first means a saved position that overshot the far end replays into the
+ * same far stop, and the inward moves never run into the home stop.
+ */
+export function replayLensSteps(pos: LensSteps): number[] {
+  const out: number[] = []
+  const away = -HOME_DIR
+  for (const outward of [true, false]) {
+    for (const step of [3, 2, 1]) {
+      const n = Math.round(pos[SIZE_KEY[step]])
+      if (outward ? n > 0 : n < 0) for (let i = 0; i < Math.abs(n); i++) out.push((outward ? away : -away) * step)
+    }
+  }
+  return out
+}
+
+/** Full recall plan: `homeSteps` large steps into the home stop, then the replay out to `pos`. */
+export function planHomeAndReplay(pos: LensSteps | null, homeSteps: number): number[] {
+  const home = Array.from({ length: Math.max(0, homeSteps) }, () => HOME_DIR * 3)
+  return pos ? [...home, ...replayLensSteps(pos)] : home
+}
+
+/** Approximate distance from the stop in small-step units (display only; see FOCUS_STEP_UNITS). */
+export function lensUnits(pos: LensSteps): number {
+  return pos.large * FOCUS_STEP_UNITS[3] + pos.medium * FOCUS_STEP_UNITS[2] + pos.small * FOCUS_STEP_UNITS[1]
+}
+
+/** Short label of a lens position: "near stop", "+3L +2M -1S". */
+export function formatLensSteps(pos: LensSteps): string {
+  if (isZeroLens(pos)) return 'near stop'
+  const part = (n: number, s: string): string => (n ? `${n > 0 ? '+' : ''}${n}${s}` : '')
+  return [part(pos.large, 'L'), part(pos.medium, 'M'), part(pos.small, 'S')].filter(Boolean).join(' ')
 }
 
 // ---------------------------------------------------------------------------------------------

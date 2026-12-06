@@ -8,11 +8,20 @@
  *   {"deleteClip": 0}                                       focus the n-th clip on the timeline and press Delete
  *   {"start": true} / {"stop": true}                         start / stop playback (other steps run while it plays)
  *   {"level": 300}                                          log the mean output level (after the limiter) over N ms
+ *   {"peak": {"ms": 250, "step": 1}}                        move the playhead (step N frames, "frame": n, "sweep": n = n
+ *                                                           one-frame moves 5 ms apart like a fast drag, or none),
+ *                                                           then log the loudest output level over N ms (audio scrubbing;
+ *                                                           turn it off with the top-level {"prefs": {"audioScrub": false}})
+ *   {"mute": {"lane": 0, "muted": true}}                    mute / unmute an audio lane
  */
 import type { AudioAsset } from '@shared/project'
 import { getProject } from '@/state/projectStore'
 import { useUiStore } from '@/state/uiStore'
-import { play, stop } from '@/state/playback'
+import { play, stepFrame, stop } from '@/state/playback'
+import { setPlayhead } from '@/state/actions'
+import { setAudioLaneMuted } from '@/state/editOps'
+import { usePrefsStore } from '@/state/prefsStore'
+import { audioScrubInfo } from '@/audio/audioScrub'
 import { importAudioFiles } from '@/audio/importAudio'
 import { placeAudioClips } from '@/audio/audioOps'
 import { audioPlaybackInfo } from '@/audio/audioPlayback'
@@ -28,6 +37,8 @@ export type AudioDevStep =
   | { start: true }
   | { stop: true }
   | { level: number }
+  | { peak: { ms: number; step?: number; frame?: number; sweep?: number } }
+  | { mute: { lane: number; muted: boolean } }
 
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms))
 
@@ -82,6 +93,23 @@ export async function runAudioStep(s: AudioDevStep, log: (m: string) => void): P
     }
     const rms = sum / Math.max(1, n)
     log(`AUDIO level rms=${rms.toFixed(4)} (${rms > 0 ? (20 * Math.log10(rms)).toFixed(1) : '-inf'} dBFS) lanes=${JSON.stringify(getProject().audioLanes.map((l) => [l.muted ? 'M' : '', +l.gain.toFixed(3)]))}`)
+  } else if ('peak' in s) {
+    // A scrub snippet is ~60-150 ms, so sample the meter (a ~43 ms window) often and keep the maximum.
+    const before = audioScrubInfo().started
+    if (s.peak.step !== undefined) stepFrame(s.peak.step)
+    else if (s.peak.frame !== undefined) setPlayhead(s.peak.frame)
+    let peak = 0
+    let moves = s.peak.sweep ?? 0
+    const t0 = performance.now()
+    while (performance.now() - t0 < s.peak.ms) {
+      if (moves-- > 0) setPlayhead(getProject().session.playhead + 1)
+      peak = Math.max(peak, outputLevel())
+      await sleep(4)
+    }
+    const db = peak > 0 ? (20 * Math.log10(peak)).toFixed(1) : '-inf'
+    log(`AUDIO peak rms=${peak.toFixed(4)} (${db} dBFS) playhead=${getProject().session.playhead} snippets=+${audioScrubInfo().started - before} scrub=${usePrefsStore.getState().audioScrub}`)
+  } else if ('mute' in s) {
+    setAudioLaneMuted(getProject().audioLanes[s.mute.lane].id, s.mute.muted)
   } else if ('deleteClip' in s) {
     const el = document.querySelectorAll<HTMLElement>('.tl-aclip')[s.deleteClip]
     if (!el) throw new Error('deleteClip: clip not found')

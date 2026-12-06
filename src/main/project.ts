@@ -98,6 +98,14 @@ export function registerProjectIpc(): void {
   ipcMain.handle('fs:exists', (_e, absPath: string) => exists(absPath))
   ipcMain.handle('fs:reveal', (_e, absPath: string) => shell.showItemInFolder(absPath))
   ipcMain.handle('fs:rename', (_e, projectDir: string, fromRel: string, toRel: string) => renameInProject(projectDir, fromRel, toRel))
+  ipcMain.handle('fs:removeScratch', async (_e, projectDir: string, rels: string[]) => {
+    for (const rel of rels) {
+      // Only files under <project>/.mrow/ (test shots, caches): never the frames themselves.
+      if (typeof rel !== 'string' || !/^\.mrow[\\/]/.test(rel)) throw new Error(`Not a .mrow/ path: ${rel}`)
+      const abs = insideProject(join(projectDir, '.mrow'), rel.slice(6))
+      await fs.rm(abs, { force: true })
+    }
+  })
   ipcMain.handle('fs:importFile', async (_e, projectDir: string, srcAbs: string, subdir: string) => {
     const destDir = join(projectDir, subdir)
     await fs.mkdir(destDir, { recursive: true })

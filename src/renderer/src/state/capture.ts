@@ -1,4 +1,5 @@
 /** Capture flow: camera → files on disk → FrameAsset → placed on the active track. */
+import type { Draft } from 'immer'
 import { PROP } from '@shared/camera'
 import type { FrameAsset } from '@shared/project'
 import { newId } from '@shared/factory'
@@ -8,7 +9,7 @@ import { useCameraStore } from './cameraStore'
 import { getProject, mutate, mutateSession, useProjectStore } from './projectStore'
 import { activeShot, activeTrack } from './selectors'
 import { placeCapturedAsset } from './actions'
-import { toast } from './uiStore'
+import { toast, useUiStore } from './uiStore'
 import { activePresetSnapshot } from './presets'
 
 let busy = false
@@ -131,8 +132,24 @@ export async function captureFrame(): Promise<void> {
 }
 
 /**
- * Test shot: captures into `.mrow/tests/` without adding anything to the project (exposure check).
- * Returns the absolute preview path, or null on failure.
+ * What the capture button / Enter / Numpad Enter do: follows the capture drop-down (session.captureStyle).
+ * 'alternate' is handled inside placeCapturedAsset (it needs 2+ tracks; with one it captures straight through).
+ */
+export async function captureWithStyle(): Promise<void> {
+  const p = useProjectStore.getState().project
+  if (p?.session.captureStyle === 'test') await testShot()
+  else await captureFrame()
+}
+
+/** File-name stamp for a test shot, local time to the millisecond (two shots in one second must not collide). */
+function testStamp(d: Date): string {
+  const z = (n: number, w = 2): string => String(n).padStart(w, '0')
+  return `${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())}_${z(d.getHours())}-${z(d.getMinutes())}-${z(d.getSeconds())}-${z(d.getMilliseconds(), 3)}`
+}
+
+/**
+ * Test shot: captures into `.mrow/tests/` without adding anything to the timeline (exposure check). It is listed
+ * in the Library's Test tab (session.testShots). Returns the absolute preview path, or null on failure.
  */
 export async function testShot(): Promise<string | null> {
   const { project, dir: projectDir } = useProjectStore.getState()
@@ -148,14 +165,35 @@ export async function testShot(): Promise<string | null> {
   try {
     const root = `${projectDir.replace(/[\\/]+$/, '')}/.mrow/tests`
     await window.mrow.fs.ensureDir(root)
-    const stamp = new Date().toISOString().replace(/[:.]/g, '-').replace('T', '_').slice(0, 19)
+    const now = new Date()
+    const base = `TEST_${testStamp(now)}`
+    const preset = activePresetSnapshot()
     const res = await driver.capture({
       dir: root,
-      baseName: `TEST_${stamp}`,
-      previewPath: `${root}/TEST_${stamp}_preview.jpg`,
-      thumbPath: `${root}/TEST_${stamp}_thumb.jpg`
+      baseName: base,
+      previewPath: `${root}/${base}_preview.jpg`,
+      thumbPath: `${root}/${base}_thumb.jpg`
     })
-    toast(`Test shot saved: ${toRelative(projectDir, res.file)}`)
+    if (useProjectStore.getState().dir !== projectDir) return res.previewPath
+    const shot: FrameAsset = {
+      id: newId(),
+      file: toRelative(projectDir, res.file),
+      preview: toRelative(projectDir, res.previewPath || `${root}/${base}_preview.jpg`),
+      thumb: toRelative(projectDir, res.thumbPath || `${root}/${base}_thumb.jpg`),
+      width: res.width,
+      height: res.height,
+      capturedAt: now.toISOString(),
+      originShotId: null,
+      originTrackIndex: null,
+      preset,
+      settings: res.settings ?? {},
+      kind: 'capture'
+    }
+    // Session, not an undo step: a test shot isn't an edit, and undo must not make it disappear.
+    mutateSession((d) => {
+      d.session.testShots.push(shot as Draft<FrameAsset>)
+    })
+    toast(`Test shot saved (Library › Test)`)
     return res.previewPath
   } catch (e) {
     toast(`Test shot failed: ${errMsg(e)}`, 'error')
@@ -164,4 +202,26 @@ export async function testShot(): Promise<string | null> {
     busy = false
     useCameraStore.getState().set({ capturing: false })
   }
+}
+
+/** Deletes test shots: their files in `.mrow/tests/` and their Test-tab entries. Returns how many were removed. */
+export async function deleteTestShots(ids: string[]): Promise<number> {
+  const { project, dir: projectDir } = useProjectStore.getState()
+  if (!project || !projectDir) return 0
+  const gone = project.session.testShots.filter((t) => ids.includes(t.id))
+  if (!gone.length) return 0
+  const files = [...new Set(gone.flatMap((t) => [t.file, t.preview, t.thumb]).filter((f) => f.startsWith('.mrow/')))]
+  try {
+    await window.mrow.fs.removeScratch(projectDir, files)
+  } catch (e) {
+    toast(`Couldn't delete test shot files: ${errMsg(e)}`, 'error')
+    return 0
+  }
+  const set = new Set(gone.map((t) => t.id))
+  mutateSession((d) => {
+    d.session.testShots = d.session.testShots.filter((t) => !set.has(t.id))
+  })
+  const ui = useUiStore.getState()
+  if (ui.previewAssetId && set.has(ui.previewAssetId)) ui.set({ previewAssetId: null, viewMode: 'live' })
+  return gone.length
 }

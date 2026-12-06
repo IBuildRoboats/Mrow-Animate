@@ -7,6 +7,7 @@
 import { create } from 'zustand'
 import { produce, type Draft } from 'immer'
 import type { Project } from '@shared/project'
+import { shotStarts } from '@shared/project'
 import { joinPath } from '@shared/ipc'
 
 const HISTORY_LIMIT = 200
@@ -82,7 +83,18 @@ export function mutateSession(recipe: (draft: Draft<Project>) => void): void {
 
 /** Session state is restored from the *current* project so undo never moves the playhead etc. */
 function withCurrentSession(target: Project, current: Project): Project {
-  return { ...target, session: current.session }
+  const session = current.session
+  // The active shot / track may not exist in the restored state (e.g. undoing a razor cut or "+ Shot"):
+  // pick the shot under the playhead and the same lane there, instead of silently falling back to shot 1.
+  if (target.shots.some((s) => s.id === session.activeShotId)) return { ...target, session }
+  const starts = shotStarts(target)
+  let si = 0
+  while (si + 1 < starts.length && starts[si + 1] <= session.playhead) si++
+  const curShot = current.shots.find((s) => s.id === session.activeShotId)
+  const lane = Math.max(0, curShot?.tracks.findIndex((t) => t.id === session.activeTrackId) ?? 0)
+  const shot = target.shots[si]
+  const track = shot?.tracks[lane] ?? shot?.tracks[0]
+  return { ...target, session: { ...session, activeShotId: shot?.id ?? null, activeTrackId: track?.id ?? null, insertIndex: null } }
 }
 
 export function undo(): void {

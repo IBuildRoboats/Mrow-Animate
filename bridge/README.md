@@ -9,8 +9,10 @@ localhost WebSocket. Vendor SDK crashes take down this process, not the UI (main
 npm run bridge:build          # = dotnet build bridge/MrowBridge/MrowBridge.csproj -c Debug
 ```
 
-Needs the .NET 8 SDK. The first build restores SkiaSharp from NuGet. Output:
-`bridge/MrowBridge/bin/Debug/net8.0/MrowBridge.exe`, which is where `src/main/bridge.ts` looks for it.
+Needs the .NET 8 SDK. The first build restores SkiaSharp and LibRaw (`Sdcb.LibRaw` + `Sdcb.LibRaw.runtime.win64`)
+from NuGet. Output: `bridge/MrowBridge/bin/Debug/net8.0/MrowBridge.exe`, which is where `src/main/bridge.ts` looks for
+it. If a running copy locks that file, build elsewhere (`dotnet build -o <dir>`) and start the app with
+`MROW_BRIDGE_EXE=<dir>/MrowBridge.exe` (development only).
 
 To run it by hand:
 
@@ -29,6 +31,35 @@ bridge/MrowBridge/bin/Debug/net8.0/MrowBridge.exe --port 5555 --token dev --no-s
 
 Once it is listening, the bridge prints exactly one line to stdout: `{"event":"ready","port":N}`. All logs go to
 stderr. It exits when stdin closes, which happens when the parent Electron process dies.
+
+## RAW development (`--develop-raw`)
+
+A second, one-shot mode used by export (`src/main/raw.ts`, one process per frame, so a LibRaw crash on a bad file
+can't take the camera connection with it):
+
+```sh
+MrowBridge.exe --develop-raw IMG_0001.CR2 out.jpg [--quality 95] [--sharpen 0.6] [--no-match] [--no-libraw]
+# stdout: {"ok":true,"source":"raw","width":6000,"height":4000,"ms":2900}
+```
+
+1. LibRaw (AHD demosaic) with the camera's white balance, sRGB primaries and the sRGB curve, 16 bits, highlights
+   clipped, no rotation.
+2. Cropped to the camera's own JPEG area (Canon sensor info, `raw_inset_crops`): 6000×4000 on an EOS 800D instead
+   of LibRaw's 6024×4020.
+3. Each channel is histogram-matched to the camera's embedded JPEG (`--no-match` skips this). Plain LibRaw output
+   is much flatter than a picture style; on a 800D sample this took the mean per-channel difference from the
+   camera JPEG from ~25 levels to ~2. Histograms don't depend on pixel positions, so a ⅛-scale decode of the JPEG
+   is enough. If the camera JPEG is black and white (Monochrome style), the result is too.
+4. A light unsharp mask (`--sharpen`, 0 = off) stands in for the camera's sharpening, then the embedded JPEG's EXIF
+   orientation (if any) is applied so the result lines up with the preview. Written as JPEG q95 (~5 MB per 24 MP).
+
+If LibRaw fails (unsupported camera, damaged file, DLL missing), the largest embedded JPEG is written as is and the
+reply says `"source":"embedded"` with `rawError`. `{"ok":false,"error":…}` (exit code 1) means neither worked.
+
+LibRaw's native DLLs are `raw_r.dll`, `jpeg8.dll`, `lcms2.dll` and `zlib1.dll`. Dev builds load them from
+`runtimes/win-x64/native` (deps.json). `scripts/package-win.mjs` moves them into `libraw/` next to the published
+exe, because LibRaw's `zlib1.dll` would otherwise sit in the exe folder where the gphoto2 camlibs look first; the
+bridge preloads `libraw/raw_r.dll` before first use.
 
 ## Protocol
 
@@ -61,7 +92,8 @@ MrowBridge/
   Drivers/Canon/             Canon EDSDK driver (EdsdkNative, EdsThread, CanonTables, CanonDriver)
   Drivers/GPhoto2/           libgphoto2 driver (GpNative, GpThread, GpTables, GPhoto2Driver, GpSession)
 scripts/vendor-gphoto2.ps1   copies a libgphoto2 runtime from MSYS2 into vendor/gphoto2
-  Imaging/                   SkiaSharp previews/thumbs, JPEG marker walker, embedded-JPEG-from-RAW extraction
+  Imaging/                   SkiaSharp previews/thumbs, JPEG marker walker, embedded-JPEG-from-RAW extraction,
+                             RawDevelop (--develop-raw: LibRaw full-size development for export)
 ```
 
 Property values are semantic strings such as `"100"`, `"8"`, `"1/125"`, `"Daylight"` and `"JPEG_L_FINE"`, so the
@@ -78,7 +110,10 @@ and a foreground mug) at about 24 fps and reacts to its settings:
 - **White balance** shifts the colors (the scene light is about 4300K). Kelvin mode uses `colorTemp`.
 - **Picture style** changes saturation. Monochrome is black and white.
 - **Focus**: each layer sits at a depth and is blurred by its distance from the focus position. `driveFocus`
-  moves the focus by 1, 5 or 25 units for steps 1, 2 or 3. `autoFocus` snaps back onto the cat.
+  moves the focus by 1, 5 or 25 units for steps 1, 2 or 3, between hard end stops at 0 (near) and 400 (far), so
+  16 large steps cover the whole range and the app's lens homing can be tested. The read-only property
+  `simLensPosition` ("Lens position (sim)", e.g. `81 / 400` or `0 / 400 (near stop)`) reports the position after
+  every drive / AF, and reaching a stop is logged (`sim: lens reached the near stop`). `autoFocus` snaps back onto the cat.
   `autoFocus` with a `point` focuses on whatever layer is under it (mug, cat, chart, lamp, table or wall). When the
   view is zoomed, it also moves the zoomed area to that point, the same way an EOS body does.
 - **Zoom**: 5× and 10× crop around the chosen center and fill in `zoomRect`.

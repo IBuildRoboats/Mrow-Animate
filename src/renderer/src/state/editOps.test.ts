@@ -16,7 +16,7 @@ import { migrateProject, newProject, newTrack, newShot } from '@shared/factory'
 import { getProject, mutateSession, redo, undo, useProjectStore } from './projectStore'
 import { useUiStore } from './uiStore'
 import { captureSlot } from './selectors'
-import { addShot, addTrack, goToShotEnd, placeCapturedAsset, setActiveTrack, setInsertIndex, setPlayhead } from './actions'
+import { addShot, addTrack, goToShotEnd, placeCapturedAsset, setActiveTrack, setAlternateLanes, setCaptureStyle, setInsertIndex, setPlayhead } from './actions'
 import {
   addMarker,
   addStoryboardPin,
@@ -562,8 +562,8 @@ describe('gaps: frames keep their position', () => {
     expect(getProject().session.insertIndex).toBe(2) // still before a2
   })
 
-  it('auto-alternate shoots the same moment on the next track', () => {
-    useProjectStore.setState((s) => ({ project: { ...s.project!, session: { ...s.project!.session, autoAlternate: true } } }))
+  it('capture style "alternate" shoots the same moment on the next track', () => {
+    setCaptureStyle('alternate')
     mutateSession((d) => {
       d.session.playhead = 5
     })
@@ -575,6 +575,94 @@ describe('gaps: frames keep their position', () => {
     expect(starts(T2)).toEqual([0, 1, 5])
     capture() // back on T1: it has a frame at 5, so append at 6
     expect(starts(T1)).toEqual([0, 1, 2, 3, 4, 5, 6])
+  })
+
+  it('capture style "normal" stays on the working track', () => {
+    expect(getProject().session.captureStyle).toBe('normal')
+    const t1 = getProject().session.activeTrackId
+    capture()
+    capture()
+    expect(starts(T1)).toEqual([0, 1, 2, 3, 4, 5, 6])
+    expect(getProject().session.activeTrackId).toBe(t1)
+  })
+
+  it('"alternate" with a single track captures straight through', () => {
+    setCaptureStyle('alternate')
+    mutateSession((d) => {
+      d.shots[0].tracks.splice(1)
+    })
+    const t1 = getProject().session.activeTrackId
+    capture()
+    capture()
+    expect(starts(T1)).toEqual([0, 1, 2, 3, 4, 5, 6])
+    expect(getProject().session.activeTrackId).toBe(t1)
+  })
+
+  const lane = (): number => getProject().shots[0].tracks.findIndex((t) => t.id === getProject().session.activeTrackId)
+
+  it('alternates between the chosen pair of tracks (T2 / T3)', () => {
+    addTrack() // T3, empty
+    setActiveTrack(getProject().shots[0].tracks[0].id)
+    setPlayhead(2)
+    setAlternateLanes([1, 2])
+    expect(getProject().session.captureStyle).toBe('alternate')
+    expect(lane()).toBe(1) // T1 isn't in the pair: T2 becomes the working track right away
+    capture() // T2 at 2 (empty there)
+    expect(lane()).toBe(2)
+    expect(getProject().session.playhead).toBe(2)
+    capture() // T3 at 2
+    expect(lane()).toBe(1)
+    capture() // T2 has a frame at 2 now: append at 3
+    expect(starts(T2)).toEqual([0, 1, 2, 3])
+    expect(starts([0, 2])).toEqual([2])
+    expect(starts(T1)).toEqual([0, 1, 2, 3, 4]) // never touched
+  })
+
+  it('a capture from a track outside the pair goes on the first of the pair', () => {
+    addTrack()
+    setAlternateLanes([1, 2])
+    setActiveTrack(getProject().shots[0].tracks[0].id)
+    setPlayhead(2)
+    capture()
+    expect(starts(T2)).toEqual([0, 1, 2])
+    expect(starts(T1)).toEqual([0, 1, 2, 3, 4])
+    expect(lane()).toBe(2)
+  })
+
+  it('falls back to a real track when a chosen one is deleted', () => {
+    addTrack()
+    setAlternateLanes([0, 2])
+    deleteTrack(getProject().shots[0].tracks[2].id, () => true)
+    setActiveTrack(getProject().shots[0].tracks[0].id)
+    capture() // pair is now T1 / T2
+    expect(lane()).toBe(1)
+    capture()
+    expect(lane()).toBe(0)
+  })
+
+  it('migrates autoAlternate to captureStyle and adds testShots', () => {
+    const old = (session: Record<string, unknown>): Project => migrateProject({ ...newProject('Old'), session: { ...newProject('Old').session, ...session } })
+    const on = old({ autoAlternate: true, captureStyle: undefined, testShots: undefined })
+    expect(on.session.captureStyle).toBe('alternate')
+    expect(on.session.testShots).toEqual([])
+    expect('autoAlternate' in on.session).toBe(false)
+    expect(old({ autoAlternate: false, captureStyle: undefined }).session.captureStyle).toBe('normal')
+    expect(old({ captureStyle: 'test' }).session.captureStyle).toBe('test')
+    expect(old({ captureStyle: 'bogus' }).session.captureStyle).toBe('normal')
+    expect(on.session.alternateLanes).toEqual([0, 1])
+    expect(old({ alternateLanes: [1, 2] }).session.alternateLanes).toEqual([1, 2])
+    expect(old({ alternateLanes: [2, 2] }).session.alternateLanes).toEqual([0, 1])
+  })
+
+  it('test shots live in the session, so undo / redo never drop them', () => {
+    capture()
+    mutateSession((d) => {
+      d.session.testShots.push(asset('test1'))
+    })
+    undo()
+    expect(getProject().session.testShots.map((t) => t.id)).toEqual(['test1'])
+    redo()
+    expect(getProject().session.testShots.map((t) => t.id)).toEqual(['test1'])
   })
 
   it('old frames without gapBefore load and lay out as before', () => {

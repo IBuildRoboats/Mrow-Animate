@@ -1,6 +1,6 @@
 /**
  * Library (left column): every captured / imported image, folder-style.
- * Tabs: Storyboard | Track 1 | Track 2 … (originTrackIndex across all shots) | All.
+ * Tabs: Storyboard | Track 1 | Track 2 … (originTrackIndex across all shots) | All | Test (test shots) | Audio.
  */
 import { memo, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { FrameAsset, Id, Project, Shot, StoryboardPin } from '@shared/project'
@@ -17,6 +17,7 @@ import { IconEye, IconGrid, IconList } from '@/panels/timeline/icons'
 import { MIME_ASSETS, laneCountOf, presetShort } from '@/panels/timeline/timelineMath'
 import { importStoryboardImages } from './importStoryboard'
 import { AudioLibrary } from './AudioLibrary'
+import { TestShotsTab } from './TestShots'
 import './library.css'
 
 type Sort = 'oldest' | 'newest'
@@ -36,13 +37,14 @@ interface Group {
 function tabLabel(tab: LibraryTab): string {
   if (tab === 'storyboard') return 'Storyboard'
   if (tab === 'all') return 'All'
+  if (tab === 'tests') return 'Test'
   if (tab === 'audio') return 'Audio'
   return `Track ${Number(tab.slice(6)) + 1}`
 }
 
 function matchesTab(a: FrameAsset, tab: LibraryTab): boolean {
   if (tab === 'storyboard') return a.kind === 'storyboard'
-  if (a.kind === 'storyboard') return false
+  if (a.kind === 'storyboard' || tab === 'tests' || tab === 'audio') return false
   if (tab === 'all') return true
   return a.originTrackIndex === Number(tab.slice(6))
 }
@@ -87,7 +89,7 @@ export function LibraryPanel(): ReactNode {
   }, [shots, assets, onionSettings, insertIndex, activeShotId, activeTrackId])
 
   // "Show unused frames" off: frame tabs hide frames that are neither placed nor pinned (Storyboard tab unaffected).
-  const hideUnused = !showUnused && tab !== 'storyboard'
+  const hideUnused = !showUnused && tab !== 'storyboard' && tab !== 'tests'
   const hiddenUnused = useMemo(
     () => (hideUnused ? Object.values(assets).filter((a) => matchesTab(a, tab) && !isAssetUsed(usage, a.id)).length : 0),
     [hideUnused, assets, tab, usage]
@@ -221,6 +223,7 @@ export function LibraryPanel(): ReactNode {
     { value: 'storyboard', label: 'Storyboard' },
     ...Array.from({ length: laneCount }, (_, i) => ({ value: `track:${i}` as LibraryTab, label: `Track ${i + 1}` })),
     { value: 'all', label: 'All' },
+    { value: 'tests', label: 'Test' },
     { value: 'audio', label: 'Audio' }
   ]
 
@@ -272,116 +275,121 @@ export function LibraryPanel(): ReactNode {
           </button>
         ))}
       </div>
-      <div className="lib-tools">
-        {tab === 'storyboard' && (
-          <input className="lib-filter" placeholder="Filter images…" value={filter} onChange={(e) => setFilter(e.target.value)} />
-        )}
-        {tab !== 'storyboard' && tab !== 'audio' && (
-          <label
-            className="lib-showunused"
-            title="Unused frames are on no track and pinned nowhere. Their files are named U… instead of F…"
-          >
-            <input
-              type="checkbox"
-              checked={showUnused}
-              onChange={(e) => usePrefsStore.getState().set({ showUnusedFrames: e.target.checked })}
+      {tab === 'tests' && <TestShotsTab list={view === 'list'} aspect={aspect ? `${aspect.w} / ${aspect.h}` : '16 / 9'} />}
+      {tab !== 'tests' && (
+        <>
+          <div className="lib-tools">
+            {tab === 'storyboard' && (
+              <input className="lib-filter" placeholder="Filter images…" value={filter} onChange={(e) => setFilter(e.target.value)} />
+            )}
+            {tab !== 'storyboard' && tab !== 'audio' && (
+              <label
+                className="lib-showunused"
+                title="Unused frames are on no track and pinned nowhere. Their files are named U… instead of F…"
+              >
+                <input
+                  type="checkbox"
+                  checked={showUnused}
+                  onChange={(e) => usePrefsStore.getState().set({ showUnusedFrames: e.target.checked })}
+                />
+                <span>Show unused frames</span>
+                {hiddenUnused > 0 && <span className="dim">({hiddenUnused} hidden)</span>}
+              </label>
+            )}
+            <Select<Sort>
+              value={sort}
+              options={[
+                { value: 'oldest', label: 'Oldest' },
+                { value: 'newest', label: 'Newest' }
+              ]}
+              onChange={setSort}
+              className="lib-sort"
             />
-            <span>Show unused frames</span>
-            {hiddenUnused > 0 && <span className="dim">({hiddenUnused} hidden)</span>}
-          </label>
-        )}
-        <Select<Sort>
-          value={sort}
-          options={[
-            { value: 'oldest', label: 'Oldest' },
-            { value: 'newest', label: 'Newest' }
-          ]}
-          onChange={setSort}
-          className="lib-sort"
-        />
-      </div>
-      {tab === 'storyboard' && (
-        <div className="lib-import">
-          <Button size="sm" onClick={() => void doImport()} disabled={importing}>
-            {importing ? 'Importing…' : 'Import images…'}
-          </Button>
-          <span className="dim">Drag onto the Storyboard lane to pin</span>
-        </div>
-      )}
-      <div
-        ref={scrollRef}
-        className={cx('lib-scroll', view === 'list' && 'list')}
-        style={{ ['--aspect' as string]: aspect ? `${aspect.w} / ${aspect.h}` : '16 / 9' }}
-        onClick={(e) => {
-          const eye = (e.target as HTMLElement).closest<HTMLElement>('[data-eye]')
-          if (eye) {
-            togglePinnedOnion(eye.dataset.eye!)
-            return
-          }
-          const id = findId(e)
-          if (id) select(id, e)
-          else useUiStore.getState().set({ librarySelection: [] })
-        }}
-        onDoubleClick={(e) => {
-          const id = findId(e)
-          if (id && !(e.target as HTMLElement).closest('[data-eye]')) preview(id)
-        }}
-        onContextMenu={(e) => {
-          const id = findId(e)
-          if (id) onMenu(id, e)
-        }}
-        onDragStart={(e) => {
-          const id = findId(e)
-          if (!id) return
-          e.dataTransfer.setData(MIME_ASSETS, JSON.stringify(idsFor(id)))
-          e.dataTransfer.effectAllowed = 'copy'
-        }}
-      >
-        {flat.length === 0 && (
-          <div className="lib-empty">
-            {filter && tab === 'storyboard'
-              ? 'No images match the filter.'
-              : tab === 'storyboard'
-                ? 'No storyboard images yet. Import some to pin target poses on the timeline.'
-                : hiddenUnused > 0
-                  ? 'Only unused frames here — tick "Show unused frames" to see them.'
-                  : 'No captures yet.'}
           </div>
-        )}
-        {groups.map((g) =>
-          g.items.length ? (
-            <section key={g.key} className="lib-group">
-              {g.title && (
-                <header className="lib-group-head">
-                  {g.title} <span>{g.items.length}</span>
-                </header>
-              )}
-              <div className="lib-items">
-                {g.items.map((a) => (
-                  <LibraryItem
-                    key={a.id}
-                    id={a.id}
-                    thumb={fileUrl(joinPath(dir, a.thumb))}
-                    name={fileStem(a.file)}
-                    preset={a.preset?.name ?? null}
-                    presetColor={a.preset?.color ?? null}
-                    uses={usage.placements.get(a.id) ?? 0}
-                    unused={!isAssetUsed(usage, a.id)}
-                    onion={onion.get(a.id) ?? null}
-                    selected={selected.has(a.id)}
-                    capturedAt={a.capturedAt}
-                    list={view === 'list'}
-                  />
-                ))}
+          {tab === 'storyboard' && (
+            <div className="lib-import">
+              <Button size="sm" onClick={() => void doImport()} disabled={importing}>
+                {importing ? 'Importing…' : 'Import images…'}
+              </Button>
+              <span className="dim">Drag onto the Storyboard lane to pin</span>
+            </div>
+          )}
+          <div
+            ref={scrollRef}
+            className={cx('lib-scroll', view === 'list' && 'list')}
+            style={{ ['--aspect' as string]: aspect ? `${aspect.w} / ${aspect.h}` : '16 / 9' }}
+            onClick={(e) => {
+              const eye = (e.target as HTMLElement).closest<HTMLElement>('[data-eye]')
+              if (eye) {
+                togglePinnedOnion(eye.dataset.eye!)
+                return
+              }
+              const id = findId(e)
+              if (id) select(id, e)
+              else useUiStore.getState().set({ librarySelection: [] })
+            }}
+            onDoubleClick={(e) => {
+              const id = findId(e)
+              if (id && !(e.target as HTMLElement).closest('[data-eye]')) preview(id)
+            }}
+            onContextMenu={(e) => {
+              const id = findId(e)
+              if (id) onMenu(id, e)
+            }}
+            onDragStart={(e) => {
+              const id = findId(e)
+              if (!id) return
+              e.dataTransfer.setData(MIME_ASSETS, JSON.stringify(idsFor(id)))
+              e.dataTransfer.effectAllowed = 'copy'
+            }}
+          >
+            {flat.length === 0 && (
+              <div className="lib-empty">
+                {filter && tab === 'storyboard'
+                  ? 'No images match the filter.'
+                  : tab === 'storyboard'
+                    ? 'No storyboard images yet. Import some to pin target poses on the timeline.'
+                    : hiddenUnused > 0
+                      ? 'Only unused frames here — tick "Show unused frames" to see them.'
+                      : 'No captures yet.'}
               </div>
-            </section>
-          ) : null
-        )}
-      </div>
-      <div className="lib-foot">
-        {tabLabel(tab)} · {flat.length} {tab === 'storyboard' ? 'images' : 'frames'} · {onionInTab} onion
-        {selection.length > 1 && <span className="lib-foot-sel"> · {selection.length} selected</span>}
-      </div>
+            )}
+            {groups.map((g) =>
+              g.items.length ? (
+                <section key={g.key} className="lib-group">
+                  {g.title && (
+                    <header className="lib-group-head">
+                      {g.title} <span>{g.items.length}</span>
+                    </header>
+                  )}
+                  <div className="lib-items">
+                    {g.items.map((a) => (
+                      <LibraryItem
+                        key={a.id}
+                        id={a.id}
+                        thumb={fileUrl(joinPath(dir, a.thumb))}
+                        name={fileStem(a.file)}
+                        preset={a.preset?.name ?? null}
+                        presetColor={a.preset?.color ?? null}
+                        uses={usage.placements.get(a.id) ?? 0}
+                        unused={!isAssetUsed(usage, a.id)}
+                        onion={onion.get(a.id) ?? null}
+                        selected={selected.has(a.id)}
+                        capturedAt={a.capturedAt}
+                        list={view === 'list'}
+                      />
+                    ))}
+                  </div>
+                </section>
+              ) : null
+            )}
+          </div>
+          <div className="lib-foot">
+            {tabLabel(tab)} · {flat.length} {tab === 'storyboard' ? 'images' : 'frames'} · {onionInTab} onion
+            {selection.length > 1 && <span className="lib-foot-sel"> · {selection.length} selected</span>}
+          </div>
+        </>
+      )}
       {tab === 'audio' && <AudioLibrary />}
       {menuElement}
     </div>

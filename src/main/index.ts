@@ -7,6 +7,7 @@ import { BridgeManager } from './bridge'
 import { registerDevIpc } from './dev'
 import { killExports, registerExportIpc } from './exporter'
 import { registerAudioIpc } from './audio'
+import { registerRawIpc } from './raw'
 
 protocol.registerSchemesAsPrivileged([
   {
@@ -27,7 +28,8 @@ function createWindow(): void {
     show: false,
     backgroundColor: '#121314',
     title: 'Mrow Animate',
-    autoHideMenuBar: true,
+    // No auto-hide: that shows the menu bar whenever Alt is pressed, and Alt+I / Alt+O / Alt+X are play-range keys.
+    autoHideMenuBar: false,
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
       sandbox: false,
@@ -35,6 +37,8 @@ function createWindow(): void {
     }
   })
 
+  // Hidden for good (its shortcuts, e.g. dev tools, still work).
+  mainWindow.setMenuBarVisibility(false)
   mainWindow.on('ready-to-show', () => mainWindow?.show())
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
     void shell.openExternal(url)
@@ -72,6 +76,7 @@ app.whenReady().then(() => {
   registerProjectIpc()
   registerExportIpc()
   registerAudioIpc()
+  registerRawIpc()
 
   ipcMain.handle('dialog:pickFiles', async (_e, opts: { title: string; filters: Electron.FileFilter[]; multi: boolean }) => {
     const r = await dialog.showOpenDialog({

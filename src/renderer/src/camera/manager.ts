@@ -6,6 +6,7 @@
  */
 import { create } from 'zustand'
 import type { CameraInfo, CameraProperty } from '@shared/camera'
+import type { LensSteps } from '@shared/project'
 import type { BridgeStatus } from '@shared/ipc'
 import type { CameraDriver, CameraDriverEvent } from './types'
 import { bridgeDriver } from './bridgeClient'
@@ -13,22 +14,25 @@ import { webcamDriver } from './webcamDriver'
 import { liveFrames } from './liveFrames'
 import { useCameraStore } from '@/state/cameraStore'
 import { toast } from '@/state/uiStore'
-import { clampCenter, focusStepUnits } from './propUtils'
+import { addLensStep, clampCenter, focusSettleMs, homeStepCount, planHomeAndReplay, ZERO_LENS } from './propUtils'
 
 const drivers: CameraDriver[] = [bridgeDriver, webcamDriver]
 const LAST_CAMERA_KEY = 'mrow.lastCameraId'
 
 /**
- * Lens position tracking for focus drive (approximate, in small-step units relative to the reference
- * set at connect time or with "Set reference"). null = unknown (after autofocus).
+ * Lens position tracking for focus drive. Camera SDKs have no absolute focus position, so the lens is homed
+ * (driven into the near end stop) and every drive step after that is counted per step size.
  */
 interface LensState {
-  steps: number | null
-  /** Number of focus commands queued / running. */
+  /** Net drive steps per size since homing (+ = toward far). null = unknown: not homed since connect, or AF used. */
+  pos: LensSteps | null
+  /** Number of focus commands queued / running (a home / recall sequence counts as one for its whole run). */
   busy: number
+  /** Home / recall in progress: other focus drives and AF are refused until it ends. */
+  seq: { label: 'Homing' | 'Recalling'; done: number; total: number } | null
   set(patch: Partial<Omit<LensState, 'set'>>): void
 }
-export const useLensStore = create<LensState>((set) => ({ steps: 0, busy: 0, set: (p) => set(p) }))
+export const useLensStore = create<LensState>((set) => ({ pos: null, busy: 0, seq: null, set: (p) => set(p) }))
 
 // ---------------------------------------------------------------------------------------------
 
@@ -147,6 +151,7 @@ function clearConnection(): void {
     lvZoomCenter: { x: 0.5, y: 0.5 },
     capturing: false
   })
+  useLensStore.getState().set({ pos: null })
   liveFrames.clear()
 }
 
@@ -210,15 +215,21 @@ async function refreshWhenBridgeUp(): Promise<void> {
   await cameraActions.refresh()
 }
 
-/** One focus-drive step through the queue; resolves false if it was not executed or failed. */
-function driveFocusStep(step: number): Promise<boolean> {
+const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms))
+
+/**
+ * One focus-drive step through the queue; resolves false if it was not executed or failed. `inSequence` = sent
+ * by a home / recall run (everything else is refused while one runs, so the step count stays exact).
+ */
+function driveFocusStep(step: number, inSequence = false): Promise<boolean> {
   const d = current
-  const caps = store().connected?.caps
-  if (!d || !caps) return Promise.resolve(false)
-  if (!caps.focusDrive) {
+  const conn = store().connected
+  if (!d || !conn) return Promise.resolve(false)
+  if (!conn.caps.focusDrive) {
     toast('This camera has no focus drive (lens in AF? live view on?)', 'error')
     return Promise.resolve(false)
   }
+  if (!inSequence && useLensStore.getState().seq) return Promise.resolve(false)
   const gen = generation
   let ok = false
   return enqueueFocus(async () => {
@@ -227,11 +238,14 @@ function driveFocusStep(step: number): Promise<boolean> {
       await d.driveFocus(step)
       ok = true
       const l = useLensStore.getState()
-      if (l.steps != null) l.set({ steps: l.steps + focusStepUnits(step) })
+      if (l.pos) l.set({ pos: addLensStep(l.pos, step) })
+      // Let the lens finish moving before the next command, so none is dropped (and silently miscounted).
+      const settle = focusSettleMs(step, conn.driver)
+      if (settle > 0) await sleep(settle)
     } catch (e) {
       fail('Focus drive', e)
     }
-  }).then(() => ok)
+  }, inSequence ? 8 : 4).then(() => ok)
 }
 
 /** Serializes focus commands; drops new ones if the queue is already deep (key repeat). */
@@ -309,7 +323,7 @@ export const cameraActions = {
       const props = info.caps.settings ? await driver.getProperties() : []
       if (gen !== generation) return
       store().set({ connected: info, properties: props, lvZoom: 1, lvZoomCenter: { x: 0.5, y: 0.5 } })
-      useLensStore.getState().set({ steps: 0 })
+      useLensStore.getState().set({ pos: null })
       writeLastId(cameraId)
       if (info.caps.liveView) {
         try {
@@ -446,6 +460,10 @@ export const cameraActions = {
   async autoFocus(point?: { x: number; y: number }): Promise<void> {
     const d = current
     if (!d) return
+    if (useLensStore.getState().seq) {
+      toast('Wait for the lens to finish homing', 'info')
+      return
+    }
     const p =
       point && Number.isFinite(point.x) && Number.isFinite(point.y)
         ? { x: Math.max(0, Math.min(1, point.x)), y: Math.max(0, Math.min(1, point.y)) }
@@ -455,7 +473,8 @@ export const cameraActions = {
       if (gen !== generation) return
       try {
         await d.autoFocus(p)
-        useLensStore.getState().set({ steps: null })
+        // AF moved the lens by an unknown amount: saving / counting needs a fresh home.
+        useLensStore.getState().set({ pos: null })
         if (gen !== generation || !p) return
         // The camera's AF frame (= its live view zoom box on EOS) now sits on the point: zoom in there next.
         // Zoomed in, camera-side zoom has recentered on it; a webcam's digital crop has not moved.
@@ -476,18 +495,47 @@ export const cameraActions = {
   }
 }
 
-/** Zeroes the lens step counter (current lens position becomes the reference). */
-export function setFocusReference(): void {
-  useLensStore.getState().set({ steps: 0 })
+let seqCancelled = false
+
+/**
+ * Homes the lens (large steps into the near end stop, enough to cover the whole focus range from anywhere), then,
+ * with `target`, drives back out to that saved position. Shows progress in useLensStore.seq and refuses other
+ * focus drives meanwhile. Resolves true when it completed; on a failure / cancel during homing the position
+ * stays unknown, during the drive out it stays exactly counted.
+ */
+export async function homeLens(target?: LensSteps | null): Promise<boolean> {
+  const conn = store().connected
+  if (!current || !conn?.caps.focusDrive || useLensStore.getState().seq) return false
+  const gen = generation
+  // Focus drive needs live view on Canon bodies (the idle shutoff may have stopped it).
+  if (conn.caps.liveView && !store().liveView) await cameraActions.startLiveView()
+  if (gen !== generation) return false
+  const homeSteps = homeStepCount(conn.driver)
+  const plan = planHomeAndReplay(target ?? null, homeSteps)
+  seqCancelled = false
+  const lens = useLensStore.getState()
+  if (lens.seq) return false
+  lens.set({ pos: null, seq: { label: target ? 'Recalling' : 'Homing', done: 0, total: plan.length }, busy: lens.busy + 1 })
+  try {
+    for (let i = 0; i < plan.length; i++) {
+      if (seqCancelled || gen !== generation) return false
+      if (!(await driveFocusStep(plan[i], true))) return false
+      const l = useLensStore.getState()
+      // Homed: the lens is on the stop. The replayed steps that follow are counted from here.
+      if (i === homeSteps - 1) l.set({ pos: { ...ZERO_LENS } })
+      if (l.seq) l.set({ seq: { ...l.seq, done: i + 1 } })
+    }
+    if (homeSteps === 0) useLensStore.getState().set({ pos: { ...ZERO_LENS } })
+    return gen === generation
+  } finally {
+    const l = useLensStore.getState()
+    l.set({ seq: null, busy: Math.max(0, l.busy - 1) })
+  }
 }
 
-/** Drives a sequence of focus steps (used by focus-point recall). Aborts if the camera changes. */
-export async function driveFocusSequence(steps: number[]): Promise<void> {
-  const gen = generation
-  for (const s of steps) {
-    if (gen !== generation) return
-    if (!(await driveFocusStep(s))) return
-  }
+/** Stops a running home / recall after the current step. */
+export function cancelLensSequence(): void {
+  seqCancelled = true
 }
 
 /** Human label for a driver kind (camera list grouping). */

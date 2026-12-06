@@ -36,6 +36,7 @@ export interface CellModel {
 
 export interface RunModel {
   key: string
+  shotIndex: number
   start: number
   end: number
   name: string
@@ -95,7 +96,7 @@ export function buildLanes(shots: Shot[], assets: Record<Id, FrameAsset>, starts
         const key = pr ? `${pr.id ?? ''}|${pr.name}|${pr.color}` : null
         if (key && run && run.key === key && run.end === start) run.end = start + f.hold
         else {
-          run = key && pr ? { key, start, end: start + f.hold, name: pr.name, color: pr.color } : null
+          run = key && pr ? { key, shotIndex: si, start, end: start + f.hold, name: pr.name, color: pr.color } : null
           if (run) runs.push(run)
         }
         acc += f.hold

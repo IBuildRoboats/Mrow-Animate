@@ -2,10 +2,11 @@
 import { current, type Draft } from 'immer'
 import { scaleSplits } from '@shared/splits'
 import type { DeflickerSettings } from '@shared/deflicker'
-import type { FrameAsset, GuideSettings, Id, OnionSettings, Project, Shot, Track } from '@shared/project'
+import type { CaptureStyle, FrameAsset, GuideSettings, Id, OnionSettings, Project, Shot, Track } from '@shared/project'
 import { frameStarts, gapOf, shotLength, shotStarts } from '@shared/project'
 import { insertBlock, setGap } from '@shared/trackGaps'
 import { newId, newShot, newTrack, syncTrackLanes } from '@shared/factory'
+import { alternatePair, alternateStep } from '@shared/captureStyle'
 import { mutate, mutateSession, getProject } from './projectStore'
 import { activeShot, captureSlot } from './selectors'
 import { useUiStore } from './uiStore'
@@ -96,6 +97,39 @@ export function togglePinnedOnion(assetId: Id): void {
   })
 }
 
+/** Capture drop-down: what the capture button / Enter does next (straight through, alternate tracks, test shot). */
+export function setCaptureStyle(style: CaptureStyle): void {
+  mutateSession((d) => {
+    d.session.captureStyle = style
+    if (style === 'alternate') joinAlternatePair(d)
+  })
+}
+
+/** Capture drop-down: alternate between these two lanes (switches the capture style to 'alternate'). */
+export function setAlternateLanes(lanes: [number, number]): void {
+  mutateSession((d) => {
+    d.session.captureStyle = 'alternate'
+    d.session.alternateLanes = [Math.min(...lanes), Math.max(...lanes)]
+    joinAlternatePair(d)
+  })
+}
+
+/**
+ * Alternate: when the working track isn't one of the pair, the first of the pair becomes the working track, so the
+ * viewer / LIVE slot show where the next capture really goes. Returns the pair (null with fewer than 2 tracks).
+ */
+function joinAlternatePair(d: Draft<Project>): [number, number] | null {
+  const shot = activeShot(d as Project)
+  const pair = alternatePair(shot.tracks.length, d.session.alternateLanes)
+  if (!pair) return null
+  const lane = shot.tracks.findIndex((t) => t.id === d.session.activeTrackId)
+  if (!pair.includes(lane)) {
+    d.session.activeTrackId = shot.tracks[pair[0]].id
+    d.session.insertIndex = null
+  }
+  return pair
+}
+
 export function updateGuides(patch: Partial<GuideSettings>): void {
   mutateSession((d) => {
     Object.assign(d.session.guides, patch)
@@ -155,7 +189,7 @@ export function setDefaultHold(hold: number): void {
 /**
  * Adds a newly captured asset to the active track at the insert point.
  * If a retake target is set (uiStore.retakeTarget), the asset replaces that placement instead
- * (the old asset stays in the library). Handles auto-alternate.
+ * (the old asset stays in the library). Handles the 'alternate' capture style (session.alternateLanes).
  */
 export function placeCapturedAsset(asset: FrameAsset): Id {
   const retake = useUiStore.getState().retakeTarget
@@ -179,6 +213,7 @@ export function placeCapturedAsset(asset: FrameAsset): Id {
   mutate('Capture frame', (d) => {
     d.assets[asset.id] = asset as Draft<FrameAsset>
     d.captureCounter += 1
+    const pair = d.session.captureStyle === 'alternate' ? joinAlternatePair(d) : null
     // Where it lands (insert point / gap at the playhead / end of the track): see selectors.captureSlot.
     const slot = captureSlot(d as Project)
     const shot = d.shots[slot.shotIndex]
@@ -192,9 +227,8 @@ export function placeCapturedAsset(asset: FrameAsset): Id {
     // Inserting continues before the same frame; a filled gap carries on as an insert before the frame after it.
     d.session.insertIndex = at + 1 < track.frames.length && starts[at + 1] === end ? at + 1 : null
 
-    if (d.session.autoAlternate && shot.tracks.length > 1) {
-      const ti = shot.tracks.indexOf(track)
-      const next = shot.tracks[(ti + 1) % shot.tracks.length]
+    if (pair) {
+      const next = shot.tracks[alternateStep(pair, shot.tracks.indexOf(track)).to]
       d.session.activeTrackId = next.id
       d.session.insertIndex = null
       // The next track shoots the same moment: at the playhead if it has room there, else after its last frame.

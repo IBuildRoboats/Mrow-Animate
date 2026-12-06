@@ -7,17 +7,22 @@
  *  - images: stitched PNG / JPEG sequence, one file per project frame (holds repeated)
  *  - tracks: per track, a PNG sequence with alpha (+ a grayscale matte sequence) for Premiere: stack
  *            Track 1 at the bottom and the others above it in order and you get the final picture back.
+ *
+ * Exports bigger than the previews read the originals; RAW originals are developed first (rawSource.ts).
  */
 import type { FrameAsset, Id, Project } from '@shared/project'
 import { shotStarts } from '@shared/project'
-import { fileUrl, joinPath } from '@shared/ipc'
+import { fileUrl, joinPath, type RawDevelopResult } from '@shared/ipc'
 import { audioMix, type AudioMix, type EncodeJob } from '@shared/exporting'
-import { absPath } from '@/state/projectStore'
+import { absPath, getProjectDir } from '@/state/projectStore'
 import { clipAsset } from '@/audio/audioOps'
 import { frameLumaIdle, gainAt } from '@/lib/frameLuma'
 import type { Gain } from '@shared/deflicker'
 import { buildPlan, laneCount, planLength, stepAssets, type PlanRange, type PlanStep } from './plan'
 import { ExportRenderer } from './exportRenderer'
+import { chooseRawSource, fallbackNotice, isRawAsset, mapLimit, rawAssetsInPlan, rawCachePath, type RawSource } from './rawSource'
+
+export { isRawAsset }
 
 export type ExportMode = 'video' | 'images' | 'tracks'
 export type ExportQuality = 'high' | 'standard' | 'small'
@@ -39,6 +44,8 @@ export interface ExportOptions {
 }
 
 export interface ExportProgress {
+  /** 'develop': RAW frames being developed before encoding starts. */
+  stage?: 'develop' | 'frames'
   done: number
   total: number
   label: string
@@ -46,14 +53,9 @@ export interface ExportProgress {
 
 /** Preview JPEGs are about this long on their long edge. */
 const PREVIEW_EDGE = 1920
-const RASTER = /\.(jpe?g|png)$/i
 
 export const CRF: Record<ExportQuality, number> = { high: 16, standard: 20, small: 25 }
 const JPEG_Q: Record<ExportQuality, number> = { high: 2, standard: 4, small: 7 }
-
-export function isRawAsset(a: FrameAsset): boolean {
-  return !RASTER.test(a.file)
-}
 
 /** First asset that appears in the plan (sets the aspect and the "source" size). */
 export function firstAsset(p: Project, steps: PlanStep[]): FrameAsset | null {
@@ -72,8 +74,8 @@ export function outputSize(p: Project, steps: PlanStep[], size: 'source' | numbe
   const a = firstAsset(p, steps)
   const aw = a && a.width > 0 ? a.width : p.aspect.w * 120
   const ah = a && a.height > 0 ? a.height : p.aspect.h * 120
-  const sourceEdge = a && isRawAsset(a) ? PREVIEW_EDGE : Math.max(aw, ah)
-  const edge = size === 'source' ? sourceEdge : size
+  // RAW frames too: their size is the camera's full-size JPEG, which the developed RAW matches.
+  const edge = size === 'source' ? Math.max(aw, ah) : size
   return aw >= ah ? { w: even(edge), h: even((edge * ah) / aw) } : { w: even((edge * aw) / ah), h: even(edge) }
 }
 
@@ -114,6 +116,8 @@ class ImageCache {
     private p: Project,
     private w: number,
     private h: number,
+    /** Developed RAW frames (big exports only). */
+    private raws: Map<Id, RawSource>,
     private max = 8
   ) {}
 
@@ -138,9 +142,10 @@ class ImageCache {
     const a = this.p.assets[id]
     if (!a) throw new Error(`Missing image ${id}`)
     const big = Math.max(this.w, this.h) > PREVIEW_EDGE
-    const rel = big && !isRawAsset(a) ? a.file : a.preview || a.file
-    const res = await fetch(fileUrl(absPath(rel)))
-    if (!res.ok) throw new Error(`Couldn't read ${rel}`)
+    const preview = absPath(a.preview || a.file)
+    const abs = !big ? preview : isRawAsset(a) ? this.raws.get(id)?.path || preview : absPath(a.file)
+    const res = await fetch(fileUrl(abs))
+    if (!res.ok) throw new Error(`Couldn't read ${abs}`)
     return createImageBitmap(await res.blob(), { resizeWidth: this.w, resizeHeight: this.h, resizeQuality: 'high' })
   }
 
@@ -156,12 +161,49 @@ function abortError(): Error {
   return e
 }
 
-/** Runs the export; resolves with the files/folders written. Rejects with AbortError when cancelled. */
+/**
+ * Develops the plan's RAW frames at full size (cached in the project, see rawSource.ts), a few at a time.
+ * Every frame gets a source; ones that couldn't be developed fall back to their embedded JPEG or preview.
+ */
+async function developRaws(p: Project, steps: PlanStep[], allLanes: boolean, onProgress: (pr: ExportProgress) => void, signal: AbortSignal): Promise<Map<Id, RawSource>> {
+  const sources = new Map<Id, RawSource>()
+  const ids = rawAssetsInPlan(p.assets, steps, allLanes)
+  if (!ids.length) return sources
+  const dir = getProjectDir()
+  let done = 0
+  const report = (): void => onProgress({ stage: 'develop', done, total: ids.length, label: `Developing RAW ${done}/${ids.length}` })
+  report()
+  // LibRaw runs single-threaded and needs ~0.5 GB per 24 MP frame: a few processes at once is the sweet spot.
+  const limit = Math.max(1, Math.min(3, Math.floor((navigator.hardwareConcurrency || 2) / 2)))
+  await mapLimit(ids, limit, async (id) => {
+    if (signal.aborted) return
+    const a = p.assets[id]
+    const out = rawCachePath(dir, id)
+    let r: RawDevelopResult | Error
+    try {
+      // A window from before this feature has an old preload without `raw`.
+      r = window.mrow.raw ? await window.mrow.raw.develop(absPath(a.file), out) : new Error('the app needs a restart')
+    } catch (e) {
+      r = e instanceof Error ? e : new Error(String(e))
+    }
+    sources.set(id, chooseRawSource(a, r, out))
+    done++
+    report()
+  })
+  if (signal.aborted) throw abortError()
+  return sources
+}
+
+/**
+ * Runs the export; resolves with the files/folders written. Rejects with AbortError when cancelled.
+ * `onNotice` gets one message if some RAW frames couldn't be developed (which frames, and what they used).
+ */
 export async function runExport(
   p: Project,
   opt: ExportOptions,
   onProgress: (pr: ExportProgress) => void,
-  signal: AbortSignal
+  signal: AbortSignal,
+  onNotice?: (msg: string) => void
 ): Promise<string[]> {
   // A window from before export existed has an old preload (window.mrow without `export`).
   if (!window.mrow.export) throw new Error('The app needs a restart to finish updating: close it and run it again.')
@@ -171,8 +213,11 @@ export async function runExport(
   const total = planLength(steps)
   if (!total) throw new Error('Nothing to export')
   const { w, h } = outputSize(p, steps, opt.size)
+  const raws = Math.max(w, h) > PREVIEW_EDGE ? await developRaws(p, steps, opt.mode === 'tracks', onProgress, signal) : new Map<Id, RawSource>()
+  const notice = fallbackNotice(p.assets, raws)
+  if (notice) onNotice?.(notice)
   const renderer = new ExportRenderer(w, h)
-  const cache = new ImageCache(p, w, h)
+  const cache = new ImageCache(p, w, h, raws)
   const running = new Set<number>()
   const api = window.mrow.export
   const outputs: string[] = []
@@ -211,7 +256,7 @@ export async function runExport(
         for (const n of steps[i + 1] ? stepAssets(steps[i + 1]) : []) void cache.get(n).catch(() => undefined)
         await api.frame(id, renderer.render(s, 'final', 0, stepGains(p, opt.range, s, opt.deflickerRadius ?? 0)), s.count)
         done += s.count
-        onProgress({ done, total, label: `Frame ${done} of ${total}` })
+        onProgress({ stage: 'frames', done, total, label: `Frame ${done} of ${total}` })
       }
       await end(id)
       outputs.push(opt.out)
@@ -232,7 +277,7 @@ export async function runExport(
           await api.frame(color, own ? renderer.render(s, 'lane', lane, stepGains(p, opt.range, s, opt.deflickerRadius ?? 0)) : empty, s.count)
           await api.frame(matte, renderer.render(s, 'matte', lane), s.count)
           done += s.count
-          onProgress({ done, total: total * lanes, label: `${name}: frame ${done - lane * total} of ${total}` })
+          onProgress({ stage: 'frames', done, total: total * lanes, label: `${name}: frame ${done - lane * total} of ${total}` })
         }
         await end(color)
         await end(matte)

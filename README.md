@@ -38,14 +38,26 @@ extracted folder in `%LOCALAPPDATA%\electron-builder\Cache\winCodeSign` to `winC
 
 Click the camera pill in the title bar to pick and connect a camera.
 
+**Saved focus points** (Focus panel, cameras with focus drive). Cameras can't report where the focus is, so the app
+*homes* the lens: it drives the focus into the near end stop (closest focus) with more large steps than the whole
+range takes, then counts every near / far nudge (small, medium and large separately, because their real sizes
+depend on the lens). Recalling a point always homes first and then replays its counts, so it works after autofocus
+and doesn't drift. Autofocus makes the position unknown: click **Home lens**, refocus with the nudge buttons (not AF),
+then **Save current** (it offers to home if needed). Points saved before homing existed are marked *approximate*:
+recall only zooms to them; refocus and click ↻ to store an exact position. The near stop was chosen because tabletop
+focus is a short drive out from it (fewer steps to replay, less error), and because many AF lenses travel past
+infinity. Homing uses 30 large steps on real cameras (adjust `homeStepCount` in `camera/propUtils.ts` for a lens with
+a longer focus throw).
+
 ## Shortcuts
 
 | Key | Action |
 |---|---|
-| Enter / Numpad Enter | Capture |
-| Space | Play / pause |
+| Enter / Numpad Enter | Capture (in the selected capture style, see below) |
+| Space | Play / pause (plays the In / Out range when one is set) |
+| Alt+I / Alt+O / Alt+X | Play range: set In / set Out at the playhead, clear it |
 | 0 / Numpad 0 | Short play (last N frames → live) |
-| ← / → | Step frame · Shift+←/→ jump shot · Home / End |
+| ← / → | Step frame · Shift+←/→ jump shot · Home / End (plays the sound under the frame: audio scrubbing) |
 | O or Right Shift (tap) | Onion skin on/off |
 | F or Numpad . (hold) | Flip through onion frames |
 | T | Live ↔ toggle view |
@@ -59,7 +71,28 @@ Click the camera pill in the title bar to pick and connect a camera.
 | Delete / Backspace | Remove selected frames from the track (files stay in the library) and leave a gap: later frames keep their position. Deleting the frame you're looking at goes back to live view, and the next capture fills its place |
 | Shift+Delete | Ripple delete: remove selected frames and close the gap (later frames slide left) |
 | Ctrl+D | Duplicate frames · Ctrl+Z / Ctrl+Shift+Z undo / redo |
-| Esc | Stop / clear selection, insert point, retake |
+| V / Y / C | Timeline tools: Select, Slip, Razor |
+| Esc | Stop / back to the Select tool / clear selection, insert point, retake |
+
+## Capture styles and test shots
+
+The drop-down left of the **CAPTURE** button picks what the button (and Enter / Numpad Enter) does. Picking only
+selects; the project remembers the choice.
+
+- **Straight through** (default): every capture goes on the working track.
+- **Alternate** between two tracks you choose (T1 / T2 by default; with 3+ tracks the drop-down lists every pair
+  under **Alternate between**, e.g. T2 / T3 or T1 / T3). After each capture the other track of the pair becomes the
+  working track and shoots the same moment. The button reads e.g. **CAPTURE · T2→T3**, and both tracks get a purple
+  dot in the timeline's lane headers (filled = the next capture goes there). If the working track isn't one of the
+  pair, the first of the pair takes over. If a chosen track is deleted, the lowest other track stands in. It needs
+  2+ tracks; with one track it captures straight through and the drop-down turns orange.
+- **Test shot**: the button turns green and reads **TEST SHOT**. The picture is saved in `.mrow/tests/` and
+  nothing is added to the timeline. A pending retake or insert point stays armed for the next real capture.
+
+**Library › Test** lists the test shots, newest first, with the time they were taken. Click one to see it in the
+viewer; right-click to delete it (its files are deleted) or **Delete all**. Test shots are not undoable edits, so
+undo never removes them. Test shots taken before this tab existed aren't listed (their files are still in
+`.mrow/tests/`).
 
 ## Export
 
@@ -70,7 +103,16 @@ Click the camera pill in the title bar to pick and connect a camera.
 - **Per-track (Premiere)**: for each track, a PNG sequence with transparency plus a black-and-white matte
   sequence, and a README. Stacking Track 1 at the bottom and the others above it rebuilds the stitched picture.
 
-Sizes: camera size, 4K, HD or 1280 wide (aspect kept). RAW captures export from their 1920px previews.
+Sizes: camera size, 4K, HD or 1280 wide (aspect kept).
+
+**RAW frames** (CR2, CR3, …): exports bigger than 1920 px develop each RAW original at full size first
+("Developing RAW 3/40" in the progress bar; about 2–3 s per 24 MP frame). The camera bridge does this with LibRaw,
+using the camera's white balance and the camera's own crop, then matches each colour channel's tones to the JPEG
+the camera embedded in the RAW file, so the export looks like the previews you animated with, only sharper. The
+results are cached in `<project>/.mrow/cache/raw/<frame id>.jpg` (JPEG quality 95) and reused until the original
+file changes; delete that folder to free space. If LibRaw can't read a file, that frame uses the camera's
+full-size embedded JPEG; if that fails too, its 1920 px preview. The export dialog names the frames that fell back.
+HD and smaller exports use the previews directly.
 Encoding uses the bundled ffmpeg (`ffmpeg-static`).
 
 ### Deflicker
@@ -105,6 +147,10 @@ multiply on the GPU, so playback costs nothing extra.
   top, +12 dB at the right stop, off at the left stop. Mute and volume take effect immediately, also while
   playing. A limiter on the output (playback and export) keeps tracks turned up past 100% from distorting.
 - **Playback**: the unmuted lanes play in sync with the picture (loops and short play too).
+- **Scrubbing**: when not playing, every playhead move (dragging on the ruler, clicking the timeline, ← / →,
+  Home / End) plays the sound under the new frame for about one frame (at least 60 ms, at most 150 ms), with
+  the same lane mute and volume as playback. A fast drag plays only the latest frame instead of queueing.
+  Turn it off with the speaker button after **Loop** in the transport bar (remembered per user).
 - **Export**: MP4 gets AAC (256 kb/s) and MOV gets PCM audio, mixed from the unmuted lanes and cut or padded
   to exactly the video's length. A single-shot export uses the audio under that shot. Image sequences have no
   sound; the per-track export writes the mix as `Audio.wav` next to the sequences.
@@ -136,6 +182,25 @@ restarts. The viewer always keeps a usable minimum size; in a small window the s
 - Split lines are stored per frame. Editing a split (or dropping a track on a region) changes only the frame
   shown; with several frames selected (Shift/Ctrl+click), all of them snap to the split you're editing.
   Frames not shot yet start with the split of the frame before them.
+
+### Play range, Razor and Slip
+
+- **Play range (In / Out)**: right-click the frame ruler for **Set In here** / **Set Out here** / **Clear play
+  range**, or press Alt+I / Alt+O at the playhead (Alt+X clears). In is the first frame played, Out the last. The
+  ruler shades everything outside the range and shows bracket handles you can drag (they snap to frames). With a
+  range set, Space plays it: it loops when Loop is on and stops at Out otherwise. Short play is unchanged. The
+  range is saved with the project and isn't part of undo.
+- **Razor** (C, or the scissors in the timeline header): a cut line follows the pointer on the nearest frame
+  boundary; click a video lane to split the shot there, for all tracks. Everything from the cut on becomes a new
+  shot right after it ("Shot 1 (2)") with the same tracks (names, colours, hide / lock); every frame keeps its place
+  on the timeline, a held frame across the cut becomes two placements, and the per-frame splits are divided between
+  the two shots. Cutting at a shot's start or end does nothing. Also in the right-click menu of frames and lanes
+  (**Split shot here**). One undo step.
+- **Slip** (Y, the ↔ button): drag a track left / right inside a shot to move all of that track's frames in that
+  shot by whole frames, keeping their timing (handy to offset a duplicate actor). It can't go before the shot start;
+  going right can make the shot longer. The frames preview the offset while you drag. Split lines stay where they
+  are. One undo step.
+- Esc (or V) goes back to the Select tool.
 
 ## Dev automation
 

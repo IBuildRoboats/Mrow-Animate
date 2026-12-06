@@ -16,6 +16,7 @@ const api: MrowApi = {
     exists: (absPath) => ipcRenderer.invoke('fs:exists', absPath),
     reveal: (absPath) => ipcRenderer.invoke('fs:reveal', absPath),
     rename: (projectDir, fromRel, toRel) => ipcRenderer.invoke('fs:rename', projectDir, fromRel, toRel),
+    removeScratch: (projectDir, rels) => ipcRenderer.invoke('fs:removeScratch', projectDir, rels),
     pathForFile: (file) => {
       try {
         return webUtils.getPathForFile(file)
@@ -38,6 +39,9 @@ const api: MrowApi = {
     frame: (id, rgba, repeat) => ipcRenderer.invoke('export:frame', id, rgba, repeat),
     end: (id) => ipcRenderer.invoke('export:end', id),
     cancel: (id) => ipcRenderer.invoke('export:cancel', id)
+  },
+  raw: {
+    develop: (inAbs, outAbs) => ipcRenderer.invoke('raw:develop', inAbs, outAbs)
   },
   bridge: {
     status: () => ipcRenderer.invoke('bridge:status'),
