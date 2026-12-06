@@ -148,12 +148,14 @@ export function AudioLibrary(): ReactNode {
       }}
     >
       <div className="lib-import alib-import">
-        <Button size="sm" onClick={() => void doImport()} disabled={importing}>
+        <Button
+          size="sm"
+          onClick={() => void doImport()}
+          disabled={importing}
+          title="Import audio files into the project. Then drag one onto an audio lane in the timeline to place it."
+        >
           {importing ? 'Importing…' : 'Import audio…'}
         </Button>
-        <span className="dim">Drag onto an audio lane to place</span>
-      </div>
-      <div className="lib-tools alib-tools">
         <input className="lib-filter" placeholder="Filter audio…" value={filter} onChange={(e) => setFilter(e.target.value)} />
       </div>
       <div
