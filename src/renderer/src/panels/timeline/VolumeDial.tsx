@@ -1,6 +1,6 @@
 /**
  * Small volume knob for an audio lane header. Press and drag up / down to turn it (1 px = 1%, Shift = finer);
- * double-click resets to 100%. 100% sits at 12 o'clock, 0% at the left stop, 200% at the right stop.
+ * double-click or right-click resets to 100%. 100% sits at 12 o'clock, 0% at the left stop, 200% at the right stop.
  * Volume changes are heard live during playback; the whole drag is one undo step.
  */
 import { useState, type ReactNode } from 'react'
@@ -72,13 +72,18 @@ export function VolumeDial(p: { lane: AudioLane }): ReactNode {
   return (
     <div
       className={cx('tl-dial', dragging && 'dragging', g === 0 && 'silent')}
-      title={`Volume ${pct}% · drag up / down (Shift = fine) · double-click = 100%`}
+      title={`Volume ${pct}% · drag up / down (Shift = fine) · double-click or right-click = 100%`}
       onPointerDown={onPointerDown}
       onDoubleClick={(e) => {
         e.stopPropagation()
         setAudioLaneGain(p.lane.id, 1)
       }}
-      onContextMenu={(e) => e.stopPropagation()}
+      onContextMenu={(e) => {
+        // Right-click resets to 100% (instead of opening the track menu).
+        e.preventDefault()
+        e.stopPropagation()
+        setAudioLaneGain(p.lane.id, 1)
+      }}
     >
       <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden>
         <path className="tl-dial-track" d={arc(-SWEEP / 2, SWEEP / 2)} />
