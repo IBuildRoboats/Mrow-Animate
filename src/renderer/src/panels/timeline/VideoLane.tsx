@@ -127,8 +127,9 @@ export const VideoLane = memo(function VideoLane(p: Props): ReactNode {
             <span>LIVE</span>
           </div>
         ) : (
-          <div className="tl-live" style={{ left: p.live.frame * ppf, width: Math.max(30, p.live.hold * ppf - 1) }}>
-            LIVE
+          // Same box as a frame cell (left / width), so it sits exactly where the next frame will go.
+          <div className="tl-live" style={{ left: p.live.frame * ppf, width: Math.max(2, p.live.hold * ppf - 1) }}>
+            {p.live.hold * ppf >= 34 ? 'LIVE' : ''}
           </div>
         ))}
     </div>

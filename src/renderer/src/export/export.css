@@ -56,6 +56,17 @@
   gap: 10px;
   min-width: 0;
 }
+.ex-check {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  cursor: pointer;
+}
+.ex-check input {
+  margin: 0;
+  accent-color: var(--accent);
+}
 .ex-path {
   flex: 1;
   min-width: 0;

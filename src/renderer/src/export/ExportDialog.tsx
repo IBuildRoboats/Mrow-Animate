@@ -7,6 +7,7 @@ import { useUiStore, toast } from '@/state/uiStore'
 import { Button, Segmented, Select, cx } from '@/ui/primitives'
 import { buildPlan, laneCount, planLength } from './plan'
 import { exportAudioMix, firstAsset, isRawAsset, outputSize, runExport, type ExportMode, type ExportOptions, type ExportProgress, type ExportQuality } from './runExport'
+import { DEFLICKER_STRENGTHS, defaultDeflicker } from '@shared/deflicker'
 import './export.css'
 
 const MODES: { value: ExportMode; label: string; title: string }[] = [
@@ -40,6 +41,9 @@ function ExportDialogBody(props: { close: () => void }): ReactNode {
   const [size, setSize] = useState<string>('1920')
   const [quality, setQuality] = useState<ExportQuality>('high')
   const [rangeKind, setRangeKind] = useState<'project' | 'shot'>('project')
+  // Defaults to the viewer's deflicker state (and strength).
+  const viewDf = p.session.deflicker ?? defaultDeflicker()
+  const [deflicker, setDeflicker] = useState(viewDf.enabled)
   const [outByMode, setOutByMode] = useState<Partial<Record<ExportMode, string>>>({})
   const [phase, setPhase] = useState<Phase>({ kind: 'idle' })
   const abort = useRef<AbortController | null>(null)
@@ -94,7 +98,7 @@ function ExportDialogBody(props: { close: () => void }): ReactNode {
     if (mode !== 'video' && (await window.mrow.fs.exists(out))) {
       if (!confirm(`"${out}" already exists. Files with the same names will be overwritten. Continue?`)) return
     }
-    const opt: ExportOptions = { mode, videoFormat, imageFormat, size: sizeValue, quality, range, out, name: baseName }
+    const opt: ExportOptions = { mode, videoFormat, imageFormat, size: sizeValue, quality, range, out, name: baseName, deflickerRadius: deflicker ? viewDf.radius : 0 }
     const ctl = new AbortController()
     abort.current = ctl
     const t0 = performance.now()
@@ -191,6 +195,22 @@ function ExportDialogBody(props: { close: () => void }): ReactNode {
                 <Segmented size="sm" value={quality} options={QUALITY} onChange={(v) => setQuality(v)} />
               </>
             )}
+
+            <span className="ex-label">Picture</span>
+            <label
+              className="ex-check"
+              title={
+                mode === 'tracks'
+                  ? 'Evens out frame-to-frame exposure flicker; each track is corrected on its own'
+                  : 'Evens out frame-to-frame exposure flicker (like Deflicker in the viewer)'
+              }
+            >
+              <input type="checkbox" checked={deflicker} onChange={(e) => setDeflicker(e.target.checked)} />
+              <span>Reduce flicker</span>
+              {deflicker && (
+                <span className="dim">({DEFLICKER_STRENGTHS.find((o) => o.value === viewDf.radius)?.label ?? `±${viewDf.radius}`}, the viewer's strength)</span>
+              )}
+            </label>
 
             <span className="ex-label">{mode === 'video' ? 'File' : 'Folder'}</span>
             <span className="ex-row">

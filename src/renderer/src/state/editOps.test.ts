@@ -11,9 +11,12 @@ vi.hoisted(() => {
 })
 
 import type { FrameAsset, Id, Project } from '@shared/project'
+import { frameStarts, trackLength } from '@shared/project'
 import { newProject, newTrack, newShot } from '@shared/factory'
-import { getProject, redo, undo, useProjectStore } from './projectStore'
+import { getProject, mutateSession, redo, undo, useProjectStore } from './projectStore'
 import { useUiStore } from './uiStore'
+import { captureSlot } from './selectors'
+import { placeCapturedAsset, setActiveTrack, setInsertIndex, setPlayhead } from './actions'
 import {
   addMarker,
   addStoryboardPin,
@@ -78,6 +81,9 @@ function setup(): Project {
 const ids = (trackPath: [number, number]): string[] =>
   getProject().shots[trackPath[0]].tracks[trackPath[1]].frames.map((f) => f.id)
 
+/** Shot-frame start of every frame of a track (gaps included). */
+const starts = (trackPath: [number, number]): number[] => frameStarts(getProject().shots[trackPath[0]].tracks[trackPath[1]])
+
 beforeEach(() => {
   setup()
 })
@@ -111,7 +117,18 @@ describe('deleteFrames', () => {
     useUiStore.getState().set({ viewMode: 'frame' })
     deleteFrames(['f-a3'])
     expect(ids([0, 0])).toEqual(['f-a1', 'f-a2', 'f-a4', 'f-a5'])
-    expect(getProject().session.insertIndex).toBe(2) // next capture lands where a3 was
+    // It left a gap: the playhead stays on it and the next capture fills it there (no insert point needed).
+    expect(getProject().session.insertIndex).toBeNull()
+    expect(getProject().session.playhead).toBe(2)
+    expect(captureSlot(getProject())).toMatchObject({ mode: 'place', start: 2, index: 2 })
+    expect(useUiStore.getState().viewMode).toBe('live')
+  })
+
+  it('ripple deleting the frame being viewed inserts the retake into its slot', () => {
+    useProjectStore.setState((s) => ({ project: { ...s.project!, session: { ...s.project!.session, playhead: 2 } } }))
+    useUiStore.getState().set({ viewMode: 'frame' })
+    deleteFrames(['f-a3'], true)
+    expect(getProject().session.insertIndex).toBe(2) // next capture lands where a3 was, before a4
     expect(getProject().session.playhead).toBe(2)
     expect(useUiStore.getState().viewMode).toBe('live')
   })
@@ -144,26 +161,29 @@ describe('deleteFrames', () => {
 })
 
 describe('moveFrames', () => {
-  it('reorders within a track (index counted before removal)', () => {
+  it('reorders within a track: the moved frames leave a gap, the drop spot makes room', () => {
     const t1 = getProject().shots[0].tracks[0].id
-    moveFrames(['f-a1', 'f-a2'], t1, 4)
+    moveFrames(['f-a1', 'f-a2'], t1, 4) // onto a5's start: inserted before it, a5 pushed
     expect(ids([0, 0])).toEqual(['f-a3', 'f-a4', 'f-a1', 'f-a2', 'f-a5'])
+    expect(starts([0, 0])).toEqual([2, 3, 4, 5, 6])
     expect(useUiStore.getState().selection).toEqual(['f-a1', 'f-a2'])
     undo()
     expect(ids([0, 0])).toEqual(['f-a1', 'f-a2', 'f-a3', 'f-a4', 'f-a5'])
+    expect(starts([0, 0])).toEqual([0, 1, 2, 3, 4])
   })
 
   it('moves to the end', () => {
     const t1 = getProject().shots[0].tracks[0].id
     moveFrames(['f-a2'], t1, 5)
     expect(ids([0, 0])).toEqual(['f-a1', 'f-a3', 'f-a4', 'f-a5', 'f-a2'])
+    expect(starts([0, 0])).toEqual([0, 2, 3, 4, 5])
   })
 
   it('is a no-op (no history entry) when dropped in place', () => {
     const t1 = getProject().shots[0].tracks[0].id
     const before = useProjectStore.getState().past.length
     moveFrames(['f-a2', 'f-a3'], t1, 1)
-    moveFrames(['f-a2', 'f-a3'], t1, 3)
+    moveFrames(['f-a4'], t1, 3)
     expect(useProjectStore.getState().past.length).toBe(before)
   })
 
@@ -171,8 +191,11 @@ describe('moveFrames', () => {
     const s2t1 = getProject().shots[1].tracks[0].id
     moveFrames(['f-b1', 'f-a3'], s2t1, 0)
     expect(ids([1, 0])).toEqual(['f-a3', 'f-b1', 'f-c1'])
+    expect(starts([1, 0])).toEqual([0, 1, 2])
     expect(ids([0, 0])).toEqual(['f-a1', 'f-a2', 'f-a4', 'f-a5'])
+    expect(starts([0, 0])).toEqual([0, 1, 3, 4]) // a4, a5 stay put
     expect(ids([0, 1])).toEqual(['f-b2'])
+    expect(starts([0, 1])).toEqual([1])
   })
 
   it('copies with new ids and the same assets', () => {
@@ -214,7 +237,7 @@ describe('duplicate / hold / place / replace', () => {
   it('places assets with the default hold', () => {
     useProjectStore.setState((s) => ({ project: { ...s.project!, defaultHold: 2 } }))
     const t2 = getProject().shots[0].tracks[1].id
-    const out = placeAssets(['loose', 'missing', 'a1'], t2, 1)
+    const out = placeAssets(['loose', 'missing', 'a1'], t2, 1) // onto b2's start: before it
     expect(out).toHaveLength(2)
     const t = getProject().shots[0].tracks[1].frames
     expect(t.map((f) => f.assetId)).toEqual(['b1', 'loose', 'a1', 'b2'])
@@ -319,5 +342,200 @@ describe('assets', () => {
     expect(fileStem('captures/shot 1/F012.CR3')).toBe('F012')
     expect(fileStem('C:\\a\\b.c\\img.final.jpg')).toBe('img.final')
     expect(fileStem('noext')).toBe('noext')
+  })
+})
+
+describe('gaps: frames keep their position', () => {
+  const T1: [number, number] = [0, 0]
+  const T2: [number, number] = [0, 1]
+  let n = 0
+  /** Simulates a capture: a fresh asset placed where the next capture lands. */
+  const capture = (): string => {
+    const id = `cap${++n}`
+    return placeCapturedAsset(asset(id))
+  }
+
+  it('Delete leaves a gap (later frames stay put); Shift+Delete closes it; undo / redo', () => {
+    deleteFrames(['f-a2', 'f-a3'])
+    expect(ids(T1)).toEqual(['f-a1', 'f-a4', 'f-a5'])
+    expect(starts(T1)).toEqual([0, 3, 4])
+    expect(getProject().shots[0].tracks[0].frames[1].gapBefore).toBe(2)
+    expect(useProjectStore.getState().past.at(-1)?.label).toBe('Delete 2 frames')
+    deleteFrames(['f-a5']) // trailing gap isn't kept: the track just ends
+    expect(trackLength(getProject().shots[0].tracks[0])).toBe(4)
+    undo()
+    deleteFrames(['f-a4'], true) // ripple: a5 slides left by a4's hold, the gap before a4 stays
+    expect(starts(T1)).toEqual([0, 3])
+    expect(useProjectStore.getState().past.at(-1)?.label).toBe('Ripple delete frame')
+    undo()
+    expect(starts(T1)).toEqual([0, 3, 4])
+    undo()
+    expect(starts(T1)).toEqual([0, 1, 2, 3, 4])
+    redo()
+    expect(starts(T1)).toEqual([0, 3, 4])
+  })
+
+  it('a playhead parked at the end of the working track stays at its end', () => {
+    setPlayhead(5) // T1 ends at 5: the append slot
+    deleteFrames(['f-a3'], true)
+    expect(getProject().session.playhead).toBe(4)
+    expect(captureSlot(getProject())).toMatchObject({ start: 4, index: 4 }) // no stray gap
+    deleteFrames(['f-a5']) // the trailing gap isn't kept, the playhead follows the end
+    expect(getProject().session.playhead).toBe(3)
+    changeHold(['f-a4'], 2)
+    expect(getProject().session.playhead).toBe(5)
+  })
+
+  it('ripple deleting frames closes their time', () => {
+    deleteFrames(['f-a2', 'f-a3'], true)
+    expect(starts(T1)).toEqual([0, 1, 2])
+    expect(trackLength(getProject().shots[0].tracks[0])).toBe(3)
+  })
+
+  it('moving frames 1-4 elsewhere leaves frame 5 at 5', () => {
+    const t2 = getProject().shots[0].tracks[1].id
+    moveFrames(['f-a1', 'f-a2', 'f-a3', 'f-a4'], t2, 10)
+    expect(ids(T1)).toEqual(['f-a5'])
+    expect(starts(T1)).toEqual([4])
+    expect(ids(T2)).toEqual(['f-b1', 'f-b2', 'f-a1', 'f-a2', 'f-a3', 'f-a4'])
+    expect(starts(T2)).toEqual([0, 1, 10, 11, 12, 13])
+    undo()
+    expect(starts(T1)).toEqual([0, 1, 2, 3, 4])
+    expect(starts(T2)).toEqual([0, 1])
+  })
+
+  it('drops at frame 50 on an empty track start at 50', () => {
+    useProjectStore.setState((s) => {
+      const q = structuredClone(s.project!)
+      q.shots[1].tracks.push(newTrack(1)) // last shot: room for frame 50
+      return { project: q }
+    })
+    const t3 = getProject().shots[1].tracks[1].id
+    moveFrames(['f-a5'], t3, 50)
+    expect(starts([1, 1])).toEqual([50])
+    placeAssets(['loose'], t3, 60)
+    expect(starts([1, 1])).toEqual([50, 60])
+    expect(getProject().shots[1].tracks[1].frames[1].gapBefore).toBe(9)
+    // Dropping onto an existing frame inserts before it; the gap after it absorbs the push.
+    placeAssets(['a1'], t3, 50)
+    expect(starts([1, 1])).toEqual([50, 51, 60])
+  })
+
+  it('drops onto frames push them, gaps absorbing first; frames past the gap stay put', () => {
+    deleteFrames(['f-a3']) // a1 a2 _ a4 a5
+    const t1 = getProject().shots[0].tracks[0].id
+    placeAssets(['loose'], t1, 1) // before a2: a2 pushed into the gap
+    expect(starts(T1)).toEqual([0, 1, 2, 3, 4])
+    placeAssets(['loose'], t1, 0) // no gap left: everything after slides
+    expect(starts(T1)).toEqual([0, 1, 2, 3, 4, 5])
+  })
+
+  it('a longer hold absorbs the following gap, then pushes; a shorter hold grows it', () => {
+    deleteFrames(['f-a3']) // a1@0 a2@1 _ a4@3 a5@4
+    changeHold(['f-a1'], 1) // a2 → 2, gap used up, a4 stays at 3
+    expect(starts(T1)).toEqual([0, 2, 3, 4])
+    changeHold(['f-a1'], 1) // no gap left: a2, a4, a5 pushed
+    expect(starts(T1)).toEqual([0, 3, 4, 5])
+    undo()
+    undo()
+    expect(starts(T1)).toEqual([0, 1, 3, 4])
+    setHold(['f-a2'], 4) // gap of 1 absorbs 1 of the 3 extra frames, a4/a5 pushed by 2
+    expect(starts(T1)).toEqual([0, 1, 5, 6])
+  })
+
+  it('a shorter hold pulls the attached frames along and grows the next gap', () => {
+    setHold(['f-a1'], 3) // a1@0 ×3, a2@3, a3@4, a4@5, a5@6
+    deleteFrames(['f-a4']) // ... a3@4, gap, a5@6
+    changeHold(['f-a1'], -2) // a2, a3 follow a1; a5 (past the gap) stays at 6
+    expect(starts(T1)).toEqual([0, 1, 2, 6])
+  })
+
+  it('duplicates land after the selection, using the gap after it', () => {
+    deleteFrames(['f-a3', 'f-a4']) // a1 a2 _ _ a5
+    duplicateFrames(['f-a2'])
+    expect(starts(T1)).toEqual([0, 1, 2, 4])
+  })
+
+  it('capture fills a gap at the playhead, left to right, then inserts before the next frame', () => {
+    deleteFrames(['f-a2', 'f-a3']) // a1 _ _ a4 a5
+    setPlayhead(1)
+    expect(captureSlot(getProject())).toMatchObject({ mode: 'place', start: 1, index: 1 })
+    const c1 = capture()
+    expect(ids(T1)).toEqual(['f-a1', c1, 'f-a4', 'f-a5'])
+    expect(starts(T1)).toEqual([0, 1, 3, 4]) // gap shrank around it, a4 untouched
+    expect(getProject().session.playhead).toBe(2)
+    expect(getProject().session.insertIndex).toBeNull()
+    const c2 = capture()
+    expect(starts(T1)).toEqual([0, 1, 2, 3, 4])
+    // Gap full: the next spot is a4, so it carries on as an insert before a4.
+    expect(getProject().session.playhead).toBe(3)
+    expect(getProject().session.insertIndex).toBe(3)
+    const c3 = capture()
+    expect(ids(T1)).toEqual(['f-a1', c1, c2, c3, 'f-a4', 'f-a5'])
+    expect(starts(T1)).toEqual([0, 1, 2, 3, 4, 5])
+    undo()
+    undo()
+    expect(starts(T1)).toEqual([0, 1, 3, 4])
+  })
+
+  it('a capture bigger than the gap pushes what follows (gaps absorbing first)', () => {
+    useProjectStore.setState((s) => ({ project: { ...s.project!, defaultHold: 3 } }))
+    deleteFrames(['f-a2']) // a1 _ a3 a4 a5
+    setPlayhead(1)
+    capture()
+    expect(starts(T1)).toEqual([0, 1, 4, 5, 6])
+  })
+
+  it('capture past the end of a track lands at the playhead; at the end it appends', () => {
+    const t2 = getProject().shots[0].tracks[1].id
+    setActiveTrack(t2)
+    setPlayhead(4) // T2 = b1 b2, shot 1 is 5 long (T1)
+    capture()
+    expect(starts(T2)).toEqual([0, 1, 4])
+    expect(getProject().session.playhead).toBe(5)
+    // Playhead on one of the track's frames (no insert point): append, like before.
+    setPlayhead(0)
+    capture()
+    expect(starts(T2)).toEqual([0, 1, 4, 5])
+    // Last shot: the timeline goes on forever, so frame 50 is reachable.
+    const s2t1 = getProject().shots[1].tracks[0].id
+    setActiveTrack(s2t1)
+    const s2start = 6 // shot 1 is now 6 long
+    setPlayhead(s2start + 50)
+    capture()
+    expect(starts([1, 0])).toEqual([0, 50])
+    expect(getProject().session.playhead).toBe(s2start + 51)
+    capture() // playhead at the track end: plain append
+    expect(starts([1, 0])).toEqual([0, 50, 51])
+  })
+
+  it('an insert point still wins over the playhead', () => {
+    deleteFrames(['f-a3']) // a1 a2 _ a4 a5
+    setInsertIndex(1) // before a2
+    setPlayhead(2) // in the gap
+    const c = capture()
+    expect(ids(T1)).toEqual(['f-a1', c, 'f-a2', 'f-a4', 'f-a5'])
+    expect(starts(T1)).toEqual([0, 1, 2, 3, 4]) // a2 pushed into the gap, a4 stays
+    expect(getProject().session.insertIndex).toBe(2) // still before a2
+  })
+
+  it('auto-alternate shoots the same moment on the next track', () => {
+    useProjectStore.setState((s) => ({ project: { ...s.project!, session: { ...s.project!.session, autoAlternate: true } } }))
+    mutateSession((d) => {
+      d.session.playhead = 5
+    })
+    capture() // T1 append at 5
+    expect(starts(T1)).toEqual([0, 1, 2, 3, 4, 5])
+    expect(getProject().session.activeTrackId).toBe(getProject().shots[0].tracks[1].id)
+    expect(getProject().session.playhead).toBe(5)
+    capture() // T2 at 5 (empty there)
+    expect(starts(T2)).toEqual([0, 1, 5])
+    capture() // back on T1: it has a frame at 5, so append at 6
+    expect(starts(T1)).toEqual([0, 1, 2, 3, 4, 5, 6])
+  })
+
+  it('old frames without gapBefore load and lay out as before', () => {
+    expect(starts(T1)).toEqual([0, 1, 2, 3, 4])
+    expect(getProject().shots[0].tracks[0].frames.every((f) => f.gapBefore === undefined)).toBe(true)
   })
 })

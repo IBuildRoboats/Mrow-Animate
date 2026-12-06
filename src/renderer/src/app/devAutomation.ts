@@ -7,14 +7,16 @@ import { useProjectStore } from '@/state/projectStore'
 import { cameraActions, initCameras } from '@/camera/manager'
 import { useCameraStore } from '@/state/cameraStore'
 import { captureFrame } from '@/state/capture'
-import { addTrack, setActiveTrack, setPlayhead, updateOnion, togglePinnedOnion } from '@/state/actions'
+import { addTrack, setActiveTrack, setPlayhead, updateDeflicker, updateOnion, togglePinnedOnion } from '@/state/actions'
+import { frameLumaIdle, gainsOf } from '@/lib/frameLuma'
 import { useUiStore } from '@/state/uiStore'
 import { stepFrame } from '@/state/playback'
 import { showPlayhead } from '@/state/viewFollow'
 import { getProject, mutate, redo, saveNow, undo } from '@/state/projectStore'
-import { deleteFrames } from '@/state/editOps'
+import { deleteFrames, fileStem } from '@/state/editOps'
+import { frameStarts, shotStarts } from '@shared/project'
 import { unusedNamesIdle } from '@/state/unusedNames'
-import { activeShot } from '@/state/selectors'
+import { activeShot, captureSlot } from '@/state/selectors'
 import { editSplit, splitContext } from '@/state/splitContext'
 import { newId } from '@shared/factory'
 import { usePrefsStore, type Prefs } from '@/state/prefsStore'
@@ -33,7 +35,7 @@ type Step =
   | { viewerDrag: { from: { x: number; y: number }; to: { x: number; y: number }; shift?: boolean; midShot?: string } }
   | { viewerRightClick: { x: number; y: number } }
   | { viewerClick: { x: number; y: number } }
-  | { key: string }
+  | { key: string; shift?: boolean }
   | { camProp: { id: string; value: string } }
   | { onion: Record<string, unknown> }
   | { pinFirst: number }
@@ -64,8 +66,15 @@ type Step =
   | { logMarkers: true }
   /** Dispatch a mouse event (e.g. dblclick, contextmenu) at the centre of the first element matching `sel`. */
   | { dispatch: { sel: string; type: string } }
-  /** Timeline: delete the selected frames (see `select`). */
-  | { deleteSelected: true }
+  /** Timeline: delete the selected frames (see `select`); `ripple` = Shift+Delete. */
+  | { deleteSelected: true; ripple?: boolean }
+  /** Log every track's frames as id@start (shot frames) plus the capture slot. */
+  | { logFrames: true }
+  /**
+   * Timeline: synthetic HTML5 drag of the selected frames (or frame `index` of the working track) onto video lane
+   * `lane` at project frame `toFrame` (fractional = position inside the frame); `alt` copies.
+   */
+  | { dragFrames: { index?: number; lane: number; toFrame: number; alt?: boolean } }
   | { undo: true }
   | { redo: true }
   /** Save and close the project (back to the start screen). */
@@ -74,6 +83,15 @@ type Step =
   | { logAssets: true }
   /** Audio steps (import / place / drag / play / log): see devAudio.ts. */
   | { audio: import('./devAudio').AudioDevStep }
+  /** Deflicker settings (viewer). */
+  | { deflicker: { enabled?: boolean; radius?: number } }
+  /** Wait for the brightness analysis to finish, then log each active-track frame's stats + gains. */
+  | { lumaIdle: true }
+  /**
+   * Viewer per-frame render timing in frame view: steps the playhead over the active shot `frames` times (after
+   * one warm-up lap) and logs mean / median / p95 of the engine render (with gl.finish() when `finish`).
+   */
+  | { viewerTiming: { frames: number; finish?: boolean; label?: string } }
   | { quit: true }
 
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms))
@@ -115,6 +133,8 @@ export async function runDevScript(): Promise<void> {
           await captureFrame()
           await until(() => !useCameraStore.getState().capturing, 60000)
         }
+        const err = useCameraStore.getState().lastError
+        if (err) log(`CAPTURE lastError: ${err}`)
       } else if ('addTrack' in s) addTrack()
       else if ('track' in s) setActiveTrack(activeShot(getProject()).tracks[s.track].id)
       else if ('split' in s) {
@@ -215,7 +235,19 @@ export async function runDevScript(): Promise<void> {
       } else if ('screenshot' in s) {
         await sleep(400)
         await window.mrow.dev!.screenshot(s.screenshot)
-      } else if ('deleteSelected' in s) deleteFrames(useUiStore.getState().selection)
+      } else if ('deleteSelected' in s) deleteFrames(useUiStore.getState().selection, !!s.ripple)
+      else if ('logFrames' in s) {
+        const p = getProject()
+        const st = shotStarts(p)
+        p.shots.forEach((sh, si) =>
+          sh.tracks.forEach((t, ti) => {
+            const fs = frameStarts(t)
+            log(`FRAMES S${si + 1}T${ti + 1} ${t.frames.map((f, i) => `${p.assets[f.assetId] ? fileStem(p.assets[f.assetId].file) : f.id}@${st[si] + fs[i]}x${f.hold}`).join(' ')}`)
+          })
+        )
+        const cs = captureSlot(p)
+        log(`FRAMES slot=${cs.mode}@${cs.shotStart + cs.start} index=${cs.index} insertIndex=${p.session.insertIndex} playhead=${p.session.playhead} view=${useUiStore.getState().viewMode}`)
+      } else if ('dragFrames' in s) await dragFrames(s.dragFrames)
       else if ('undo' in s) undo()
       else if ('redo' in s) redo()
       else if ('close' in s) {
@@ -240,14 +272,80 @@ export async function runDevScript(): Promise<void> {
       } else if ('camProp' in s) await cameraActions.setProperty(s.camProp.id, s.camProp.value)
       else if ('viewerClick' in s) await viewerDrag({ from: s.viewerClick, to: s.viewerClick })
       else if ('key' in s) {
-        window.dispatchEvent(new KeyboardEvent('keydown', { code: s.key, key: s.key, bubbles: true }))
+        window.dispatchEvent(new KeyboardEvent('keydown', { code: s.key, key: s.key, shiftKey: !!s.shift, bubbles: true }))
         await sleep(50)
+      } else if ('deflicker' in s) updateDeflicker(s.deflicker)
+      else if ('lumaIdle' in s) {
+        const t0 = performance.now()
+        await sleep(400)
+        await frameLumaIdle()
+        const p = getProject()
+        const t = activeShot(p).tracks.find((x) => x.id === p.session.activeTrackId) ?? activeShot(p).tracks[0]
+        const r = p.session.deflicker.radius
+        const gains = gainsOf(p, t, r)
+        const measured = Object.values(p.assets).filter((a) => a.luma).length
+        log(`LUMA ${measured}/${Object.keys(p.assets).length} assets measured (waited ${Math.round(performance.now() - t0)} ms), radius ${r}`)
+        t.frames.forEach((f, i) => {
+          const l = p.assets[f.assetId]?.luma
+          const y = l ? l.grid.reduce((acc, v, k) => acc + v * [0.2126, 0.7152, 0.0722][k % 3], 0) / 16 : NaN
+          log(`LUMA f${i} meanY=${y.toFixed(2)} gain=${gains[i].map((g) => g.toFixed(4)).join(',')} corrected=${(y * (0.2126 * gains[i][0] + 0.7152 * gains[i][1] + 0.0722 * gains[i][2])).toFixed(2)}`)
+        })
+      } else if ('viewerTiming' in s) {
+        const { viewerTiming } = await import('@/panels/viewer/engine')
+        const p = getProject()
+        const shot = activeShot(p)
+        const len = Math.max(1, ...shot.tracks.map((t) => t.frames.reduce((a, f) => a + f.hold, 0)))
+        const raf = (): Promise<void> => new Promise((r) => requestAnimationFrame(() => r()))
+        useUiStore.getState().set({ viewMode: 'frame', previewAssetId: null })
+        const lap = async (n: number): Promise<void> => {
+          for (let i = 0; i < n; i++) {
+            setPlayhead(i % len)
+            await raf()
+            await raf()
+          }
+        }
+        await lap(len) // warm-up: decode + upload every frame
+        await sleep(500)
+        await lap(len)
+        viewerTiming.samples = []
+        viewerTiming.finish = !!s.viewerTiming.finish
+        viewerTiming.on = true
+        await lap(s.viewerTiming.frames)
+        viewerTiming.on = false
+        const v = viewerTiming.samples.slice().sort((a, b) => a - b)
+        const mean = v.reduce((a, b) => a + b, 0) / Math.max(1, v.length)
+        const q = (f: number): number => v[Math.min(v.length - 1, Math.floor(f * v.length))] ?? NaN
+        log(`TIMING ${s.viewerTiming.label ?? ''} n=${v.length} finish=${viewerTiming.finish} mean=${mean.toFixed(3)}ms median=${q(0.5).toFixed(3)}ms p95=${q(0.95).toFixed(3)}ms max=${(v[v.length - 1] ?? NaN).toFixed(3)}ms`)
       } else if ('quit' in s) window.mrow.dev!.quit()
     }
   } catch (e) {
     log('ERROR ' + (e instanceof Error ? e.stack : String(e)))
     window.mrow.dev?.quit()
   }
+}
+
+/** Synthetic HTML5 drag of timeline frames onto a video lane (see the `dragFrames` step). */
+async function dragFrames(o: { index?: number; lane: number; toFrame: number; alt?: boolean }): Promise<void> {
+  const p = getProject()
+  let id = useUiStore.getState().selection[0]
+  if (o.index !== undefined) {
+    const t = activeShot(p).tracks.find((x) => x.id === p.session.activeTrackId)
+    id = t?.frames[o.index]?.id ?? id
+  }
+  const cell = document.querySelector<HTMLElement>(`[data-fid="${id}"]`)
+  const lane = document.querySelectorAll<HTMLElement>('.tl-vlane')[o.lane]
+  const ruler = document.querySelector<HTMLElement>('.tl-ruler')
+  if (!cell || !lane || !ruler) throw new Error(`dragFrames: not found: cell ${id}=${!!cell} lane=${!!lane} ruler=${!!ruler}`)
+  const ppf = parseFloat(ruler.style.getPropertyValue('--ppf'))
+  const r = lane.getBoundingClientRect()
+  const at = { clientX: r.left + o.toFrame * ppf, clientY: r.top + r.height / 2, altKey: !!o.alt }
+  const dt = new DataTransfer()
+  cell.dispatchEvent(new DragEvent('dragstart', { bubbles: true, cancelable: true, dataTransfer: dt }))
+  lane.dispatchEvent(new DragEvent('dragover', { bubbles: true, cancelable: true, dataTransfer: dt, ...at }))
+  await sleep(150)
+  lane.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: dt, ...at }))
+  cell.dispatchEvent(new DragEvent('dragend', { bubbles: true, dataTransfer: dt }))
+  await sleep(100)
 }
 
 /** Synthetic HTML5 drag of a timeline track header (or "+ Track") onto the viewer at normalized (x, y). */

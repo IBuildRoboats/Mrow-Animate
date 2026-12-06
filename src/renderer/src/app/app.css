@@ -114,6 +114,25 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
+.titlebar-name {
+  cursor: text;
+  padding: 1px 4px;
+  border-radius: var(--radius);
+}
+.titlebar-name:hover {
+  background: var(--panel-2);
+}
+.titlebar-name-input {
+  font-weight: 700;
+  padding: 1px 4px;
+  border: 1px solid var(--accent);
+  border-radius: var(--radius);
+  background: var(--panel-2);
+  outline: none;
+  text-align: center;
+  max-width: 40vw;
+  user-select: text;
+}
 .titlebar-save {
   margin-left: 10px;
   font-size: var(--fs-sm);

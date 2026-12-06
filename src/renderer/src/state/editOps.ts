@@ -6,10 +6,11 @@
 import { current, type Draft } from 'immer'
 import { dropTrackFromSplits } from '@shared/splits'
 import type { FrameAsset, Id, Marker, Project, Shot, StoryboardPin, Track, TrackFrame } from '@shared/project'
-import { MARKER_COLORS, frameIndexAt, shotStarts } from '@shared/project'
+import { MARKER_COLORS, frameIndexAt, frameStarts, gapOf, shotStarts, trackLength } from '@shared/project'
+import { insertBlock, removeFrames, setFrameHold, setGap } from '@shared/trackGaps'
 import { newId } from '@shared/factory'
 import { getProject, mutate } from './projectStore'
-import { activeTrack, shotAt } from './selectors'
+import { activeTrack, captureSlot, shotAt } from './selectors'
 import { toast, useUiStore } from './uiStore'
 
 type D = Draft<Project>
@@ -58,15 +59,27 @@ function draftActiveTrack(d: D): Draft<Track> | undefined {
   return shot?.tracks.find((t) => t.id === d.session.activeTrackId) ?? shot?.tracks[0]
 }
 
+/** Project frame where the active track ends (its append slot). */
+function activeTrackEnd(d: D): number | null {
+  const t = draftActiveTrack(d)
+  if (!t) return null
+  const si = d.shots.findIndex((s) => s.tracks.includes(t))
+  return (shotStarts(d as Project)[si] ?? 0) + trackLength(t)
+}
+
 /**
  * Runs a structural edit while keeping the capture insert point attached to the frame it precedes
  * (so inserting/removing frames earlier in the active track doesn't shift where the next capture lands).
+ * A playhead parked at the end of the active track (the append slot) stays at its end, so shortening the track
+ * doesn't leave the next capture floating past the end (which would leave a gap).
  */
 function preserveInsertPoint(d: D, edit: () => void): void {
   const idx = d.session.insertIndex
   const before = draftActiveTrack(d)
   const anchor = idx != null && before ? before.frames[idx]?.id : undefined
+  const atEnd = d.session.playhead === activeTrackEnd(d)
   edit()
+  if (atEnd) d.session.playhead = activeTrackEnd(d) ?? d.session.playhead
   if (idx == null) return
   const t = draftActiveTrack(d)
   if (!t) {
@@ -95,26 +108,43 @@ function skipLocked(refs: FrameRef[]): FrameRef[] {
   return ok
 }
 
+// ---------------------------------------------------------------- project
+
+/** Renames the project (the display name; the folder on disk is unchanged). */
+export function renameProject(name: string): void {
+  const n = name.trim()
+  if (!n || n === getProject().name) return
+  mutate('Rename project', (d) => {
+    d.name = n
+  })
+}
+
 // ---------------------------------------------------------------- frames
 
-/** Deletes placements. Their assets stay in the library. */
-export function deleteFrames(ids: Id[]): void {
+/**
+ * Deletes placements (their assets stay in the library). Default: a gap is left and later frames keep their
+ * position. `ripple` (Shift+Delete): later frames slide left to close the deleted frames' time.
+ */
+export function deleteFrames(ids: Id[], ripple = false): void {
   const p = getProject()
   const refs = skipLocked(collectFrames(p, ids))
   if (!refs.length) return
   const gone = new Set(refs.map((r) => r.frame.id))
-  const retake = viewedFrameSlot(p, gone)
-  mutate(refs.length === 1 ? 'Delete frame' : `Delete ${refs.length} frames`, (d) => {
+  const retake = viewedFrameSlot(p, gone, ripple)
+  const what = refs.length === 1 ? 'frame' : `${refs.length} frames`
+  mutate(ripple ? `Ripple delete ${what}` : `Delete ${what}`, (d) => {
     preserveInsertPoint(d, () => {
       for (const s of d.shots)
-        for (const t of s.tracks) if (t.frames.some((f) => gone.has(f.id))) t.frames = t.frames.filter((f) => !gone.has(f.id))
+        for (const t of s.tracks) if (t.frames.some((f) => gone.has(f.id))) t.frames = removeFrames(t.frames, (f) => gone.has(f.id), ripple)
     })
     if (retake) {
-      // The frame being viewed was deleted: the next capture goes into its slot.
+      // The frame being viewed was deleted: the next capture goes into its place (playhead on that spot; an insert
+      // point when a frame now starts right there, else it's empty space the capture fills at the playhead).
       const t = draftActiveTrack(d)
-      const n = t ? t.frames.filter((f) => !gone.has(f.id)).length : 0
-      d.session.insertIndex = retake.index >= n ? null : retake.index
-      d.session.playhead = retake.playhead
+      const starts = t ? frameStarts(t) : []
+      const next = starts.indexOf(retake.inShot)
+      d.session.insertIndex = next >= 0 ? next : null
+      d.session.playhead = retake.shotStart + retake.inShot
     }
   })
   forgetFrames(gone)
@@ -123,28 +153,42 @@ export function deleteFrames(ids: Id[]): void {
 }
 
 /**
- * When the working track's frame under the playhead is among `gone`: its index in that track (counting only
- * frames that survive before it) and the playhead at its start.
+ * When the working track's frame under the playhead is among `gone`: where that frame starts after the delete
+ * (shot frame; with `ripple`, earlier deleted frames of the track pull it left).
  */
-function viewedFrameSlot(p: Project, gone: Set<Id>): { index: number; playhead: number } | null {
+function viewedFrameSlot(p: Project, gone: Set<Id>, ripple: boolean): { shotStart: number; inShot: number } | null {
   const { shotIndex, inShot } = shotAt(p, p.session.playhead)
   const shot = p.shots[shotIndex]
   const track = activeTrack(p)
   if (!shot || !shot.tracks.some((t) => t.id === track.id)) return null
   const i = frameIndexAt(track, inShot)
   if (i < 0 || !gone.has(track.frames[i].id)) return null
-  const index = track.frames.slice(0, i).filter((f) => !gone.has(f.id)).length
-  let start = 0
-  for (let k = 0; k < i; k++) if (!gone.has(track.frames[k].id)) start += track.frames[k].hold
-  return { index, playhead: shotStarts(p)[shotIndex] + start }
+  let start = frameStarts(track)[i]
+  if (ripple) for (let k = 0; k < i; k++) if (gone.has(track.frames[k].id)) start -= track.frames[k].hold
+  return { shotStart: shotStarts(p)[shotIndex], inShot: start }
 }
 
 /**
- * Moves (or copies with `copy`) placements to `targetTrackId`, inserting them before `index`
- * (index into the target track as it is *before* the move). Frames keep timeline order.
+ * The frames of `refs` as one block to place elsewhere (timeline order). A gap between two frames that follow
+ * each other directly in the same source track comes along; anything else is packed tightly.
+ */
+function blockOf(refs: FrameRef[], make: (r: FrameRef) => TrackFrame): TrackFrame[] {
+  return refs.map((r, i) => {
+    const f = make(r)
+    const prev = refs[i - 1]
+    setGap(f, prev && prev.track.id === r.track.id && prev.frameIndex === r.frameIndex - 1 ? gapOf(r.frame) : 0)
+    return f
+  })
+}
+
+/**
+ * Moves (or copies with `copy`) placements to `targetTrackId` so the first one starts at shot frame `start`.
+ * Moved frames leave a gap behind (nothing else moves there). In empty space the block lands exactly at `start`;
+ * inside an existing frame it goes right before it. Frames in the way make room: gaps after them absorb the
+ * push first (shared/trackGaps.ts). Frames keep timeline order.
  * Returns the ids of the placed frames (new ids when copying) and selects them.
  */
-export function moveFrames(ids: Id[], targetTrackId: Id, index: number, copy = false): Id[] {
+export function moveFrames(ids: Id[], targetTrackId: Id, start: number, copy = false): Id[] {
   const p = getProject()
   const target = findTrack(p, targetTrackId)
   if (!target) return []
@@ -154,32 +198,29 @@ export function moveFrames(ids: Id[], targetTrackId: Id, index: number, copy = f
   }
   const refs = copy ? collectFrames(p, ids) : skipLocked(collectFrames(p, ids))
   if (!refs.length) return []
-  const placed: TrackFrame[] = refs.map((r) => (copy ? { id: newId(), assetId: r.frame.assetId, hold: r.frame.hold } : { ...r.frame }))
+  const placed = blockOf(refs, (r) => (copy ? { id: newId(), assetId: r.frame.assetId, hold: r.frame.hold } : { ...r.frame }))
   const moving = new Set(refs.map((r) => r.frame.id))
-  const at0 = Math.max(0, Math.min(index, target.track.frames.length))
+  const apply = (frames: TrackFrame[], block: TrackFrame[]): TrackFrame[] => {
+    const out = copy ? frames : removeFrames(frames, (f) => moving.has(f.id))
+    insertBlock(out, start, block)
+    return out
+  }
 
-  if (!copy) {
-    // No-op check: same resulting order in the target track and nothing comes from elsewhere.
-    if (refs.every((r) => r.track.id === targetTrackId)) {
-      const rest = target.track.frames.filter((f) => !moving.has(f.id))
-      const at = at0 - target.track.frames.slice(0, at0).filter((f) => moving.has(f.id)).length
-      const result = [...rest.slice(0, at), ...placed, ...rest.slice(at)].map((f) => f.id)
-      if (result.join() === target.track.frames.map((f) => f.id).join()) return placed.map((f) => f.id)
-    }
+  // No-op check: dropped where they already are (same track, same layout).
+  if (!copy && refs.every((r) => r.track.id === targetTrackId)) {
+    const before = target.track.frames
+    const after = apply(structuredClone(before), structuredClone(placed))
+    if (JSON.stringify(after) === JSON.stringify(before)) return placed.map((f) => f.id)
   }
 
   const n = placed.length
   mutate(copy ? `Copy ${plural(n, 'frame')}` : `Move ${plural(n, 'frame')}`, (d) =>
     preserveInsertPoint(d, () => {
-      const t = draftTrack(d, targetTrackId)
-      if (!t) return
-      let at = at0
-      if (!copy) {
-        at -= t.frames.slice(0, at0).filter((f) => moving.has(f.id)).length
+      if (!draftTrack(d, targetTrackId)) return
+      if (!copy)
         for (const s of d.shots)
-          for (const tr of s.tracks) if (tr.frames.some((f) => moving.has(f.id))) tr.frames = tr.frames.filter((f) => !moving.has(f.id))
-      }
-      t.frames.splice(Math.max(0, Math.min(at, t.frames.length)), 0, ...placed)
+          for (const tr of s.tracks) if (tr.frames.some((f) => moving.has(f.id))) tr.frames = removeFrames(tr.frames, (f) => moving.has(f.id))
+      insertBlock(draftTrack(d, targetTrackId)!.frames, start, placed)
     })
   )
   const out = placed.map((f) => f.id)
@@ -187,7 +228,10 @@ export function moveFrames(ids: Id[], targetTrackId: Id, index: number, copy = f
   return out
 }
 
-/** Duplicates placements; copies land right after the last selected frame of each track. Selects the copies. */
+/**
+ * Duplicates placements; copies land right after the last selected frame of each track (following frames make
+ * room, gaps absorbing first). Selects the copies.
+ */
 export function duplicateFrames(ids: Id[]): Id[] {
   const refs = skipLocked(collectFrames(getProject(), ids))
   if (!refs.length) return []
@@ -195,7 +239,7 @@ export function duplicateFrames(ids: Id[]): Id[] {
   for (const r of refs) byTrack.set(r.track.id, [...(byTrack.get(r.track.id) ?? []), r])
   const created: Id[] = []
   const plan = [...byTrack].map(([trackId, list]) => {
-    const copies = list.map((r) => ({ id: newId(), assetId: r.frame.assetId, hold: r.frame.hold }))
+    const copies = blockOf(list, (r) => ({ id: newId(), assetId: r.frame.assetId, hold: r.frame.hold }))
     created.push(...copies.map((c) => c.id))
     return { trackId, after: list[list.length - 1].frame.id, copies }
   })
@@ -205,7 +249,8 @@ export function duplicateFrames(ids: Id[]): Id[] {
         const t = draftTrack(d, step.trackId)
         if (!t) continue
         const i = t.frames.findIndex((f) => f.id === step.after)
-        t.frames.splice(i + 1, 0, ...step.copies)
+        if (i < 0) continue
+        insertBlock(t.frames, frameStarts(t)[i] + t.frames[i].hold, step.copies)
       }
     })
   )
@@ -223,9 +268,7 @@ export function setHold(ids: Id[], hold: number): void {
   const change = refs.filter((r) => r.frame.hold !== h)
   if (!change.length) return
   const set = new Set(change.map((r) => r.frame.id))
-  mutate(`Hold ×${h}`, (d) => {
-    for (const s of d.shots) for (const t of s.tracks) for (const f of t.frames) if (set.has(f.id)) f.hold = h
-  })
+  mutate(`Hold ×${h}`, (d) => retime(d, set, () => h))
 }
 
 /** Adds `delta` to each frame's hold (min 1). */
@@ -233,13 +276,25 @@ export function changeHold(ids: Id[], delta: number): void {
   const refs = skipLocked(collectFrames(getProject(), ids))
   const set = new Set(refs.filter((r) => clampHold(r.frame.hold + delta) !== r.frame.hold).map((r) => r.frame.id))
   if (!set.size) return
-  mutate(delta > 0 ? 'Increase hold' : 'Decrease hold', (d) => {
-    for (const s of d.shots) for (const t of s.tracks) for (const f of t.frames) if (set.has(f.id)) f.hold = clampHold(f.hold + delta)
+  mutate(delta > 0 ? 'Increase hold' : 'Decrease hold', (d) => retime(d, set, (old) => clampHold(old + delta)))
+}
+
+/**
+ * New holds for the frames in `ids`. Longer: later frames are pushed, gaps absorbing first. Shorter: the frames
+ * attached after it follow and the next gap grows (frames past a gap stay put). See shared/trackGaps.ts.
+ */
+function retime(d: D, ids: Set<Id>, hold: (old: number) => number): void {
+  preserveInsertPoint(d, () => {
+    for (const s of d.shots)
+      for (const t of s.tracks) t.frames.forEach((f, i) => ids.has(f.id) && setFrameHold(t.frames, i, hold(f.hold)))
   })
 }
 
-/** Places library assets (new placements, default hold) into a track before `index`. Selects them. */
-export function placeAssets(assetIds: Id[], trackId: Id, index: number): Id[] {
+/**
+ * Places library assets (new placements, default hold) into a track starting at shot frame `start` (same rules
+ * as `moveFrames`). Selects them.
+ */
+export function placeAssets(assetIds: Id[], trackId: Id, start: number): Id[] {
   const p = getProject()
   const target = findTrack(p, trackId)
   if (!target) return []
@@ -253,7 +308,7 @@ export function placeAssets(assetIds: Id[], trackId: Id, index: number): Id[] {
     preserveInsertPoint(d, () => {
       const t = draftTrack(d, trackId)
       if (!t) return
-      t.frames.splice(Math.max(0, Math.min(index, t.frames.length)), 0, ...placed)
+      insertBlock(t.frames, start, placed)
     })
   )
   const out = placed.map((f) => f.id)
@@ -505,8 +560,7 @@ export function frameName(p: Project, trackFrameId: Id): string {
   return a ? fileStem(a.file) : 'frame'
 }
 
-/** The active track's insert slot (where the next capture lands). */
-export function liveInsertIndex(p: Project): number {
-  const t = activeTrack(p)
-  return Math.min(p.session.insertIndex ?? t.frames.length, t.frames.length)
+/** Shot frame in the active track where the next capture lands (insert point / gap at the playhead / end). */
+export function liveSlotStart(p: Project): number {
+  return captureSlot(p).start
 }

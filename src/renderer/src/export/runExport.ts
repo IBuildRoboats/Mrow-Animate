@@ -14,6 +14,8 @@ import { fileUrl, joinPath } from '@shared/ipc'
 import { audioMix, type AudioMix, type EncodeJob } from '@shared/exporting'
 import { absPath } from '@/state/projectStore'
 import { clipAsset } from '@/audio/audioOps'
+import { frameLumaIdle, gainAt } from '@/lib/frameLuma'
+import type { Gain } from '@shared/deflicker'
 import { buildPlan, laneCount, planLength, stepAssets, type PlanRange, type PlanStep } from './plan'
 import { ExportRenderer } from './exportRenderer'
 
@@ -32,6 +34,8 @@ export interface ExportOptions {
   out: string
   /** File name stem for image sequences. */
   name: string
+  /** Reduce flicker: deflicker half window (shared/deflicker.ts); 0 / undefined = off. */
+  deflickerRadius?: number
 }
 
 export interface ExportProgress {
@@ -86,6 +90,21 @@ export function exportAudioMix(p: Project, range: PlanRange, frames: number): Au
     return [{ file: absPath(c.file), start: c.start, offset: c.offset, duration: c.duration, gain: lane.gain, channels: clipAsset(p, c)?.channels ?? 2 }]
   })
   return audioMix(clips, startFrame / p.fps, frames / p.fps)
+}
+
+/**
+ * Deflicker gain of each lane's image for a plan step (indexed by lane). The gain belongs to the track frame at
+ * the step's first position; a run of identical frames never spans two different images of a lane, and
+ * consecutive placements of one image share one gain (shared/deflicker.ts trackGains), so it holds for the run.
+ */
+export function stepGains(p: Project, range: PlanRange, s: PlanStep, radius: number): Gain[] | undefined {
+  if (!(radius > 0)) return undefined
+  const shot = p.shots[s.shotIndex]
+  if (!shot) return undefined
+  const starts = shotStarts(p)
+  const rangeStart = range.shotIndex !== undefined ? (starts[range.shotIndex] ?? 0) : 0
+  const inShot = s.start - ((starts[s.shotIndex] ?? 0) - rangeStart)
+  return s.lanes.map((_, lane) => gainAt(p, shot.tracks[lane], inShot, radius))
 }
 
 /** Decoded images, resized to the output size, with a small LRU so holds/splits don't re-decode. */
@@ -146,6 +165,8 @@ export async function runExport(
 ): Promise<string[]> {
   // A window from before export existed has an old preload (window.mrow without `export`).
   if (!window.mrow.export) throw new Error('The app needs a restart to finish updating: close it and run it again.')
+  // Deflicker needs every frame's brightness stats: let a running analysis (new captures) finish first.
+  if (opt.deflickerRadius) await frameLumaIdle()
   const steps = buildPlan(p, opt.range)
   const total = planLength(steps)
   if (!total) throw new Error('Nothing to export')
@@ -188,7 +209,7 @@ export async function runExport(
         await prepare(ids)
         // Start decoding the next step while this one encodes.
         for (const n of steps[i + 1] ? stepAssets(steps[i + 1]) : []) void cache.get(n).catch(() => undefined)
-        await api.frame(id, renderer.render(s, 'final'), s.count)
+        await api.frame(id, renderer.render(s, 'final', 0, stepGains(p, opt.range, s, opt.deflickerRadius ?? 0)), s.count)
         done += s.count
         onProgress({ done, total, label: `Frame ${done} of ${total}` })
       }
@@ -208,7 +229,7 @@ export async function runExport(
           if (signal.aborted) throw abortError()
           const own = s.lanes[lane] ?? null
           await prepare(own ? [own] : [])
-          await api.frame(color, own ? renderer.render(s, 'lane', lane) : empty, s.count)
+          await api.frame(color, own ? renderer.render(s, 'lane', lane, stepGains(p, opt.range, s, opt.deflickerRadius ?? 0)) : empty, s.count)
           await api.frame(matte, renderer.render(s, 'matte', lane), s.count)
           done += s.count
           onProgress({ done, total: total * lanes, label: `${name}: frame ${done - lane * total} of ${total}` })

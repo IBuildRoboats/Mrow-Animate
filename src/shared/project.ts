@@ -10,6 +10,7 @@
 
 import type { SplitKey } from './splits'
 import { splitSide } from './splitGeometry'
+import { defaultDeflicker, type DeflickerSettings, type FrameLuma } from './deflicker'
 
 export type Id = string
 
@@ -63,6 +64,11 @@ export interface FrameAsset {
   /** Camera settings at capture time (property id -> value). */
   settings: Record<string, string>
   kind: 'capture' | 'import' | 'storyboard'
+  /**
+   * Brightness stats measured once from the thumbnail, for deflicker (shared/deflicker.ts). Written in the
+   * background without an undo entry; missing until measured.
+   */
+  luma?: FrameLuma
 }
 
 export interface Shot {
@@ -91,6 +97,18 @@ export interface TrackFrame {
   assetId: Id
   /** Number of project frames this image is held for (>= 1). */
   hold: number
+  /**
+   * Empty project frames on the track right before this frame (a gap: the track shows nothing there).
+   * Missing = 0, so frames stay put on the timeline. Trailing gaps aren't stored: a track just ends.
+   * Edit helpers live in shared/trackGaps.ts.
+   */
+  gapBefore?: number
+}
+
+/** Gap (empty project frames) before a track frame; missing / invalid = 0. */
+export function gapOf(f: Pick<TrackFrame, 'gapBefore'>): number {
+  const g = f.gapBefore
+  return typeof g === 'number' && g > 0 ? Math.round(g) : 0
 }
 
 /**
@@ -211,6 +229,8 @@ export interface SessionState {
   guides: GuideSettings
   /** Alternate T1/T2/... after each capture. */
   autoAlternate: boolean
+  /** Deflicker in frame view / playback (and the export default). */
+  deflicker: DeflickerSettings
 }
 
 export const TRACK_COLORS = ['#3fb6b2', '#e0a03a', '#b47ce8', '#e06a8a', '#6aa8e0', '#9fcf5a']
@@ -223,9 +243,9 @@ export function regionKey(lines: Pick<SplitLine, 'points'>[], p: { x: number; y:
 }
 
 /** Total length of a track in project frames. */
-export function trackLength(t: Track): number {
+export function trackLength(t: Pick<Track, 'frames'>): number {
   let n = 0
-  for (const f of t.frames) n += f.hold
+  for (const f of t.frames) n += gapOf(f) + f.hold
   return n
 }
 
@@ -249,21 +269,24 @@ export function projectLength(p: Project): number {
   return p.shots.reduce((a, s) => a + shotLength(s), 0)
 }
 
-/** Index of the track frame shown at `frameInShot` (respecting holds), or -1. */
-export function frameIndexAt(t: Track, frameInShot: number): number {
+/** Index of the track frame shown at `frameInShot` (respecting holds), or -1 (in a gap / past the end). */
+export function frameIndexAt(t: Pick<Track, 'frames'>, frameInShot: number): number {
   let acc = 0
   for (let i = 0; i < t.frames.length; i++) {
+    acc += gapOf(t.frames[i])
+    if (frameInShot < acc) return -1
     acc += t.frames[i].hold
     if (frameInShot < acc) return i
   }
   return -1
 }
 
-/** Start (in shot frames) of each frame in a track. */
-export function frameStarts(t: Track): number[] {
+/** Start (in shot frames) of each frame in a track (gaps included). */
+export function frameStarts(t: Pick<Track, 'frames'>): number[] {
   const out: number[] = []
   let acc = 0
   for (const f of t.frames) {
+    acc += gapOf(f)
     out.push(acc)
     acc += f.hold
   }
@@ -279,6 +302,7 @@ export function defaultSession(): SessionState {
     activePresetId: null,
     onion: { enabled: true, lastN: 3, pinned: [], strength: 0.45, mode: 'blend', smartAverage: true },
     guides: { thirds: true, grid: false, center: false, safe: false, aspectMask: null, splitLines: true },
-    autoAlternate: false
+    autoAlternate: false,
+    deflicker: defaultDeflicker()
   }
 }

@@ -1,4 +1,5 @@
-import type { ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
+import { renameProject } from '@/state/editOps'
 import { useProject, useActiveShot } from '@/state/selectors'
 import { useProjectStore, saveNow } from '@/state/projectStore'
 import { setFps } from '@/state/actions'
@@ -19,7 +20,7 @@ export function TitleBar(): ReactNode {
         <span className="start-mark">◐</span> Mrow Animate
       </div>
       <div className="titlebar-project">
-        <b>{project.name}</b>
+        <ProjectName name={project.name} />
         <span className="dim"> · {shot.name}</span>
         <span className="dim titlebar-save">{saving ? 'saving…' : dirty ? 'unsaved' : 'saved'}</span>
       </div>
@@ -50,5 +51,47 @@ export function TitleBar(): ReactNode {
         </Button>
       </div>
     </header>
+  )
+}
+
+/** Project name; double-click to rename (Enter saves, Esc cancels). */
+function ProjectName(props: { name: string }): ReactNode {
+  const [editing, setEditing] = useState(false)
+  const [draft, setDraft] = useState(props.name)
+  if (editing)
+    return (
+      <input
+        className="titlebar-name-input"
+        autoFocus
+        value={draft}
+        maxLength={120}
+        size={Math.max(8, draft.length + 1)}
+        onFocus={(e) => e.currentTarget.select()}
+        onChange={(e) => setDraft(e.target.value)}
+        onBlur={() => {
+          renameProject(draft)
+          setEditing(false)
+        }}
+        onKeyDown={(e) => {
+          e.stopPropagation()
+          if (e.key === 'Enter') e.currentTarget.blur()
+          else if (e.key === 'Escape') {
+            setDraft(props.name)
+            setEditing(false)
+          }
+        }}
+      />
+    )
+  return (
+    <b
+      className="titlebar-name"
+      title="Double-click to rename"
+      onDoubleClick={() => {
+        setDraft(props.name)
+        setEditing(true)
+      }}
+    >
+      {props.name}
+    </b>
   )
 }

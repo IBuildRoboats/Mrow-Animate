@@ -8,7 +8,7 @@ import { useProjectStore } from './projectStore'
 import { activeShot, activeTrack, shotAt } from './selectors'
 import { useUiStore } from './uiStore'
 
-/** True when the working track (same lane, in the shot under `frame`) has an image at `frame`. */
+/** True when the working track (same lane, in the shot under `frame`) has an image at `frame` (false in a gap). */
 export function workingTrackHasFrameAt(p: Project, frame: number): boolean {
   const { shotIndex, inShot } = shotAt(p, frame)
   const shot = p.shots[shotIndex]

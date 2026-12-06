@@ -1,11 +1,12 @@
 /** Pure helpers that turn project/camera state into what the viewer should draw / display. */
 import type { FrameAsset, OnionSettings, Project, Shot, SplitLine, Track } from '@shared/project'
-import { frameIndexAt, frameStarts, shotLength, trackLength } from '@shared/project'
+import { frameIndexAt, shotLength } from '@shared/project'
 import { PROP, type CameraProperty } from '@shared/camera'
 import { splitAt, type SplitState } from '@shared/splits'
-import { activeShot, activeTrack, shotAt } from '@/state/selectors'
+import { activeShot, activeTrack, captureSlot, shotAt } from '@/state/selectors'
 import { linePoints, regionPolygons, type RegionPoly } from '@shared/splitGeometry'
 import type { FramesInput } from '@/gl/compositor'
+import { gainAt } from '@/lib/frameLuma'
 
 const regionCache = new WeakMap<SplitLine[], RegionPoly[]>()
 
@@ -58,8 +59,10 @@ function assetAt(p: Project, t: Track | undefined, inShot: number): FrameAsset |
 /**
  * What frame mode shows at `playhead`: a stitched composite when the shot has split lines with
  * region assignments, else the active track's frame there (falling back to Track 1).
+ * `deflickerRadius` > 0 gives each region the deflicker gain of the track its image comes from
+ * (library previews stay uncorrected).
  */
-export function frameSceneAt(p: Project, playhead: number, previewAssetId: string | null): FrameScene | null {
+export function frameSceneAt(p: Project, playhead: number, previewAssetId: string | null, deflickerRadius = 0): FrameScene | null {
   const { shotIndex, inShot } = shotAt(p, playhead)
   const shot = p.shots[shotIndex]
   if (!shot) return null
@@ -74,33 +77,37 @@ export function frameSceneAt(p: Project, playhead: number, previewAssetId: strin
   if (hasSplit) {
     const assets: FrameAsset[] = []
     const regions: FramesInput['regions'] = []
-    const fallback = assetAt(p, t1, inShot) ?? shot.tracks.map((t) => assetAt(p, t, inShot)).find(Boolean)
+    const fallbackTrack = assetAt(p, t1, inShot) ? t1 : shot.tracks.find((t) => assetAt(p, t, inShot))
+    const fallback = assetAt(p, fallbackTrack, inShot)
     for (const r of shotRegions(split.lines)) {
       const t = regionTrack(shot, split.regions, r.key)
-      const a = (t.visible ? assetAt(p, t, inShot) : undefined) ?? fallback
+      const ownA = t.visible ? assetAt(p, t, inShot) : undefined
+      const a = ownA ?? fallback
       if (!a) continue
       let idx = assets.indexOf(a)
       if (idx < 0) idx = assets.push(a) - 1
-      regions.push({ mask: r.mask, asset: idx })
+      regions.push({ mask: r.mask, asset: idx, gain: gainAt(p, ownA ? t : fallbackTrack, inShot, deflickerRadius) })
     }
     if (!assets.length) return null
-    if (assets.length === 1) return single(assets[0], shotIndex, inShot, t1)
+    if (assets.length === 1) return single(assets[0], shotIndex, inShot, t1, regions[0].gain)
     const lines = split.lines.map((l) => ({ points: linePoints(l), feather: l.feather }))
     return { assets, regions, lines, aspect: aspectOf(assets[0]), shotIndex, inShot, track: t1 }
   }
   const track = shot.id === p.session.activeShotId ? activeTrack(p) : t1
-  const own = assetAt(p, track, inShot)
-  const a = own ?? assetAt(p, t1, inShot)
+  // A gap (or the end) in that track: another track shows through (first visible one with a frame there, like
+  // export/plan.ts), else Track 1, else nothing (black).
+  const shown = assetAt(p, track, inShot) ? track : (shot.tracks.find((t) => t.visible && assetAt(p, t, inShot)) ?? t1)
+  const a = assetAt(p, shown, inShot)
   if (!a) return null
-  return single(a, shotIndex, inShot, own ? track : t1)
+  return single(a, shotIndex, inShot, shown, gainAt(p, shown, inShot, deflickerRadius))
 }
 
 function aspectOf(a: FrameAsset): number {
   return a.width > 0 && a.height > 0 ? a.width / a.height : 16 / 9
 }
 
-function single(a: FrameAsset, shotIndex: number, inShot: number, track: Track): FrameScene {
-  return { assets: [a], regions: [{ mask: 0, asset: 0 }], lines: [], aspect: aspectOf(a), shotIndex, inShot, track }
+function single(a: FrameAsset, shotIndex: number, inShot: number, track: Track, gain?: readonly number[]): FrameScene {
+  return { assets: [a], regions: [{ mask: 0, asset: 0, gain }], lines: [], aspect: aspectOf(a), shotIndex, inShot, track }
 }
 
 /** Upcoming assets for playback prefetching (next `count` frames of every track of the shot). */
@@ -122,9 +129,8 @@ export function upcomingAssets(p: Project, playhead: number, count: number): Fra
 export function liveSlotInfo(p: Project): { shotIndex: number; shot: Shot; track: Track; frame: number; length: number } {
   const shot = activeShot(p)
   const track = activeTrack(p)
-  const ins = p.session.insertIndex
-  const frame =
-    ins === null || ins >= track.frames.length ? trackLength(track) + 1 : (frameStarts(track)[ins] ?? 0) + 1
+  // Where the next capture lands (insert point / gap at the playhead / end of the track).
+  const frame = captureSlot(p).start + 1
   return { shotIndex: p.shots.indexOf(shot), shot, track, frame, length: shotLength(shot) }
 }
 

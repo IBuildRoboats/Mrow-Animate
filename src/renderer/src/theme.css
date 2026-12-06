@@ -1,15 +1,15 @@
 /* Studio Classic theme — warm graphite, single vibrant purple accent. All colors via tokens. */
 :root {
-  --bg: #141211;
-  --panel: #1d1a18;
-  --panel-2: #24201e;
-  --panel-3: #2c2825;
-  --raised: #342f2b;
-  --border: #312c29;
-  --border-strong: #3e3833;
-  --text: #dcd7d3;
-  --text-2: #aaa29c;
-  --text-3: #766e68;
+  --bg: #161210;
+  --panel: #201a16;
+  --panel-2: #27201b;
+  --panel-3: #302722;
+  --raised: #392e28;
+  --border: #362b25;
+  --border-strong: #44372f;
+  --text: #dfd5cd;
+  --text-2: #aea195;
+  --text-3: #7b6c61;
   --accent: #9b5cff;
   --accent-2: #7c3ee8;
   --accent-soft: rgba(155, 92, 255, 0.18);

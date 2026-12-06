@@ -1,6 +1,6 @@
 /** Pure layout math for the timeline (no React). */
 import type { FrameAsset, Id, Shot, Track } from '@shared/project'
-import { shotLength, trackLength } from '@shared/project'
+import { gapOf, shotLength, trackLength } from '@shared/project'
 
 /** Width of the sticky lane-header column. */
 export const HEADER_W = 132
@@ -88,6 +88,7 @@ export function buildLanes(shots: Shot[], assets: Record<Id, FrameAsset>, starts
       let acc = 0
       let run: RunModel | null = null
       track.frames.forEach((f, fi) => {
+        acc += gapOf(f) // gaps are just empty lane
         const start = shotStart + acc
         cells.push({ id: f.id, assetId: f.assetId, hold: f.hold, start, shotIndex: si, trackId: track.id, frameIndex: fi, locked: track.locked })
         const pr = assets[f.assetId]?.preset
@@ -117,24 +118,6 @@ export function sliceVisible<T extends { start: number }>(items: T[], endOf: (t:
   const out: T[] = []
   for (let i = lo; i < items.length && items[i].start < to; i++) out.push(items[i])
   return out
-}
-
-/** Insertion index in a track for a drop at `inShot` (fractional shot frames): before the frame whose middle is right of it. */
-export function dropIndex(track: Track, inShot: number): number {
-  let acc = 0
-  for (let i = 0; i < track.frames.length; i++) {
-    const h = track.frames[i].hold
-    if (inShot < acc + h / 2) return i
-    acc += h
-  }
-  return track.frames.length
-}
-
-/** Shot-relative start frame of the slot before `index` (index == length → track end). */
-export function indexStart(track: Track, index: number): number {
-  let acc = 0
-  for (let i = 0; i < Math.min(index, track.frames.length); i++) acc += track.frames[i].hold
-  return acc
 }
 
 /** Shot containing a project frame (frames past the end belong to the last shot). */

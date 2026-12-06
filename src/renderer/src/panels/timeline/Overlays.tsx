@@ -1,6 +1,7 @@
 /** Absolutely-positioned layers over the lanes: playhead (+ current-frame outlines), marker lines, drop marker. */
 import { memo, type ReactNode } from 'react'
 import type { Marker, Shot } from '@shared/project'
+import { frameIndexAt, frameStarts } from '@shared/project'
 import { useProjectStore } from '@/state/projectStore'
 import { HEADER_W, shotIndexAt } from './timelineMath'
 import type { MarkerDrag } from './Ruler'
@@ -16,20 +17,18 @@ export function PlayheadLayer(p: { shots: Shot[]; starts: number[]; ppf: number;
     p.laneTops.forEach((top, li) => {
       const t = shot.tracks[li]
       if (!t) return
-      let acc = 0
-      for (const f of t.frames) {
-        if (inShot < acc + f.hold) {
-          outlines.push(
-            <div
-              key={li}
-              className="tl-current"
-              style={{ left: HEADER_W + (p.starts[si] + acc) * p.ppf - 1, width: f.hold * p.ppf + 1, top: top + 12, height: p.laneH - 15 }}
-            />
-          )
-          break
-        }
-        acc += f.hold
-      }
+      // Nothing to outline in a gap / past the end.
+      const i = frameIndexAt(t, inShot)
+      if (i < 0) return
+      const f = t.frames[i]
+      const start = frameStarts(t)[i]
+      outlines.push(
+        <div
+          key={li}
+          className="tl-current"
+          style={{ left: HEADER_W + (p.starts[si] + start) * p.ppf - 1, width: f.hold * p.ppf + 1, top: top + 12, height: p.laneH - 15 }}
+        />
+      )
     })
   }
   return (

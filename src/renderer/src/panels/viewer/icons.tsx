@@ -68,3 +68,11 @@ export const IconFrame = ({ className = 'lv-empty-icon' }: P): ReactNode => (
     <circle cx="15.5" cy="9" r="1.4" />
   </svg>
 )
+
+/** Deflicker: half-lit disc (exposure). */
+export const IconDeflicker = ({ className = 'vt-icon' }: P): ReactNode => (
+  <svg viewBox="0 0 16 16" className={className} {...base}>
+    <circle cx="8" cy="8" r="5.5" />
+    <path d="M8 2.5a5.5 5.5 0 0 1 0 11z" fill="currentColor" stroke="none" />
+  </svg>
+)

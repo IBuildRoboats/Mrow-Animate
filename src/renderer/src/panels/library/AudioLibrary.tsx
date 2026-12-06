@@ -26,13 +26,16 @@ export function AudioLibrary(): ReactNode {
   const selection = useAudioUi((s) => s.selection)
   const importing = useAudioUi((s) => s.importing)
   const [dropping, setDropping] = useState(false)
+  const [filter, setFilter] = useState('')
   const anchor = useRef<Id | null>(null)
   const { open: openMenu, element: menuElement } = useContextMenu()
 
-  const list = useMemo(
-    () => Object.values(assets).sort((a, b) => a.importedAt.localeCompare(b.importedAt) || a.name.localeCompare(b.name, undefined, { numeric: true })),
-    [assets]
-  )
+  const list = useMemo(() => {
+    const q = filter.trim().toLowerCase()
+    return Object.values(assets)
+      .filter((a) => !q || a.name.toLowerCase().includes(q))
+      .sort((a, b) => a.importedAt.localeCompare(b.importedAt) || a.name.localeCompare(b.name, undefined, { numeric: true }))
+  }, [assets, filter])
   const usage = useMemo(() => audioUsage({ audioAssets: assets, audioLanes: lanes, audioClips: clips }), [assets, lanes, clips])
   const selected = useMemo(() => new Set(selection), [selection])
   const totalSec = list.reduce((a, x) => a + x.duration, 0)
@@ -150,6 +153,9 @@ export function AudioLibrary(): ReactNode {
         </Button>
         <span className="dim">Drag onto an audio lane to place</span>
       </div>
+      <div className="lib-tools alib-tools">
+        <input className="lib-filter" placeholder="Filter audio…" value={filter} onChange={(e) => setFilter(e.target.value)} />
+      </div>
       <div
         className="alib-scroll"
         onClick={(e) => {
@@ -174,7 +180,8 @@ export function AudioLibrary(): ReactNode {
           audioDrag.items = []
         }}
       >
-        {list.length === 0 && (
+        {list.length === 0 && filter.trim() !== '' && <div className="lib-empty">No audio matches the filter.</div>}
+        {list.length === 0 && !filter.trim() && (
           <div className="lib-empty">
             No audio yet.
             <br />

@@ -11,7 +11,7 @@ import type { Id, Project, Shot } from '@shared/project'
 import { frameStarts, shotStarts, trackLength } from '@shared/project'
 import { applySplit, splitAt, type SplitState } from '@shared/splits'
 import { mutate } from './projectStore'
-import { activeShot, activeTrack, locateFrame } from './selectors'
+import { activeShot, captureSlot, locateFrame } from './selectors'
 import { useUiStore, type ViewMode } from './uiStore'
 import { useProject } from './selectors'
 
@@ -28,9 +28,7 @@ export interface SplitContext {
 
 /** Live slot position (where the next capture lands) inside the active shot. */
 export function liveSlotPosition(p: Project): number {
-  const track = activeTrack(p)
-  const ins = p.session.insertIndex
-  return ins === null || ins >= track.frames.length ? trackLength(track) : (frameStarts(track)[ins] ?? 0)
+  return captureSlot(p).start
 }
 
 export function splitContext(p: Project, ui: { viewMode: ViewMode; selection: Id[]; playing: boolean }): SplitContext {

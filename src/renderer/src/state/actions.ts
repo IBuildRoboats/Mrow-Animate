@@ -1,11 +1,13 @@
 /** Core project actions shared by several panels. Panel-specific edit ops live next to their panel. */
 import { current, type Draft } from 'immer'
 import { scaleSplits } from '@shared/splits'
-import type { FrameAsset, GuideSettings, Id, OnionSettings, Project, Shot } from '@shared/project'
-import { shotStarts } from '@shared/project'
+import type { DeflickerSettings } from '@shared/deflicker'
+import type { FrameAsset, GuideSettings, Id, OnionSettings, Project, Shot, Track } from '@shared/project'
+import { frameStarts, gapOf, shotStarts } from '@shared/project'
+import { insertBlock, setGap } from '@shared/trackGaps'
 import { newId, newShot, newTrack } from '@shared/factory'
 import { mutate, mutateSession, getProject } from './projectStore'
-import { activeShot } from './selectors'
+import { activeShot, captureSlot } from './selectors'
 import { useUiStore } from './uiStore'
 
 function draftShot(d: Draft<Project>, shotId: Id): Draft<Shot> | undefined {
@@ -56,6 +58,13 @@ export function updateOnion(patch: Partial<OnionSettings>): void {
   })
 }
 
+/** Deflicker on/off + strength (frame view / playback; the export dialog defaults to it). */
+export function updateDeflicker(patch: Partial<DeflickerSettings>): void {
+  mutateSession((d) => {
+    Object.assign(d.session.deflicker, patch)
+  })
+}
+
 /** Pin/unpin an asset as an onion skin (works from timeline frames and the library). */
 export function togglePinnedOnion(assetId: Id): void {
   mutateSession((d) => {
@@ -101,7 +110,11 @@ export function setFps(fps: number): void {
     if (ratio === 1) return
     for (const s of d.shots)
     {
-      for (const t of s.tracks) for (const f of t.frames) f.hold = Math.max(1, Math.round(f.hold * ratio))
+      for (const t of s.tracks)
+        for (const f of t.frames) {
+          f.hold = Math.max(1, Math.round(f.hold * ratio))
+          if (gapOf(f)) setGap(f, gapOf(f) * ratio)
+        }
       s.splits = scaleSplits(current(s.splits), ratio)
     }
     d.session.playhead = Math.round(d.session.playhead * ratio)
@@ -142,24 +155,26 @@ export function placeCapturedAsset(asset: FrameAsset): Id {
   mutate('Capture frame', (d) => {
     d.assets[asset.id] = asset as Draft<FrameAsset>
     d.captureCounter += 1
-    const shot = draftShot(d, d.session.activeShotId ?? d.shots[0].id) ?? d.shots[0]
-    const track = shot.tracks.find((t) => t.id === d.session.activeTrackId) ?? shot.tracks[0]
-    const at = d.session.insertIndex ?? track.frames.length
-    track.frames.splice(at, 0, { id: trackFrameId, assetId: asset.id, hold: d.defaultHold })
-    if (d.session.insertIndex !== null) d.session.insertIndex = at + 1
+    // Where it lands (insert point / gap at the playhead / end of the track): see selectors.captureSlot.
+    const slot = captureSlot(d as Project)
+    const shot = d.shots[slot.shotIndex]
+    const track = slot.track as Draft<Track>
+    const at = insertBlock(track.frames, slot.start, [{ id: trackFrameId, assetId: asset.id, hold: d.defaultHold }])
+    const starts = frameStarts(track)
+    const end = starts[at] + track.frames[at].hold
 
-    // Move playhead to just after the new frame (= next live position).
-    const starts = shotStarts(d as Project)
-    const si = d.shots.indexOf(shot)
-    let acc = 0
-    for (let i = 0; i <= at; i++) acc += track.frames[i].hold
-    d.session.playhead = starts[si] + acc
+    // Playhead to just after the new frame (= next live position): repeated captures fill a gap left to right.
+    d.session.playhead = slot.shotStart + end
+    // Inserting continues before the same frame; a filled gap carries on as an insert before the frame after it.
+    d.session.insertIndex = at + 1 < track.frames.length && starts[at + 1] === end ? at + 1 : null
 
     if (d.session.autoAlternate && shot.tracks.length > 1) {
       const ti = shot.tracks.indexOf(track)
       const next = shot.tracks[(ti + 1) % shot.tracks.length]
       d.session.activeTrackId = next.id
       d.session.insertIndex = null
+      // The next track shoots the same moment: at the playhead if it has room there, else after its last frame.
+      d.session.playhead = slot.shotStart + starts[at]
     }
   })
   return trackFrameId

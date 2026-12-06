@@ -1,6 +1,6 @@
 /** Read helpers / hooks over the project store. Pure, no mutations. */
 import type { Id, Project, Shot, Track, TrackFrame } from '@shared/project'
-import { frameStarts, shotStarts } from '@shared/project'
+import { frameIndexAt, frameStarts, shotStarts, trackLength } from '@shared/project'
 import { useProjectStore } from './projectStore'
 
 export function useProject(): Project {
@@ -80,15 +80,60 @@ export interface OnionLayer {
   color: string
 }
 
+export interface CaptureSlot {
+  shotIndex: number
+  /** Start of the active shot on the project timeline. */
+  shotStart: number
+  track: Track
+  /** Index in the track the new frame gets. */
+  index: number
+  /** Shot frame where the new frame starts. */
+  start: number
+  /**
+   * 'insert' = before the frame at session.insertIndex (it and later frames make room);
+   * 'place' = in empty space at the playhead (a gap, or past the end of the track);
+   * 'append' = right after the last frame.
+   */
+  mode: 'insert' | 'place' | 'append'
+}
+
+/**
+ * Where the next capture lands in the active track:
+ * 1. an insert point (session.insertIndex) wins: right before that frame;
+ * 2. else, when the playhead is in the active shot on empty space of the track (a gap, or anywhere past its end),
+ *    exactly at the playhead;
+ * 3. else (the playhead is on one of the track's frames, or in another shot) after the track's last frame.
+ * Captures fill a gap left to right (see actions.placeCapturedAsset); the timeline's LIVE slot shows this spot.
+ */
+export function captureSlot(p: Project): CaptureSlot {
+  const shot = activeShot(p)
+  const track = activeTrack(p)
+  const shotIndex = Math.max(0, p.shots.indexOf(shot))
+  const shotStart = shotStarts(p)[shotIndex] ?? 0
+  const n = track.frames.length
+  const starts = frameStarts(track)
+  const base = { shotIndex, shotStart, track }
+  const ins = p.session.insertIndex
+  if (ins != null && ins >= 0 && ins < n) return { ...base, index: ins, start: starts[ins], mode: 'insert' }
+  const at = typeof p.session.playhead === 'number' ? shotAt(p, p.session.playhead) : null
+  if (at && at.shotIndex === shotIndex && frameIndexAt(track, at.inShot) < 0) {
+    let index = 0
+    while (index < n && starts[index] < at.inShot) index++
+    return { ...base, index, start: at.inShot, mode: 'place' }
+  }
+  return { ...base, index: n, start: trackLength(track), mode: 'append' }
+}
+
 /**
  * Onion skin layers for the live view:
- * last N frames of the active track before the insert point + every pinned asset.
+ * last N frames of the active track before where the next capture lands (gaps skipped) + every pinned asset.
  */
 export function onionLayers(p: Project): OnionLayer[] {
+  // (UI callers pass a pseudo project without a playhead whose insertIndex is captureSlot(p).index.)
   const { onion } = p.session
   if (!onion.enabled) return []
   const track = activeTrack(p)
-  const end = p.session.insertIndex ?? track.frames.length
+  const end = captureSlot(p).index
   const out: OnionLayer[] = []
   if (onion.lastN > 0) {
     const auto = track.frames.slice(Math.max(0, end - onion.lastN), end).reverse()

@@ -7,11 +7,11 @@ import type { FrameAsset, Id, Project, Shot, StoryboardPin } from '@shared/proje
 import { fileUrl, joinPath } from '@shared/ipc'
 import { Button, Select, cx } from '@/ui/primitives'
 import { absPath, getProject, useProjectStore } from '@/state/projectStore'
-import { activeTrack, onionLayers } from '@/state/selectors'
+import { activeTrack, captureSlot, onionLayers } from '@/state/selectors'
 import { togglePinnedOnion } from '@/state/actions'
 import { toast, useUiStore, type LibraryTab } from '@/state/uiStore'
 import { usePrefsStore } from '@/state/prefsStore'
-import { addStoryboardPin, assetUsage, deleteAssets, fileStem, isAssetUsed, liveInsertIndex, placeAssets } from '@/state/editOps'
+import { addStoryboardPin, assetUsage, deleteAssets, fileStem, isAssetUsed, liveSlotStart, placeAssets } from '@/state/editOps'
 import { useContextMenu, type MenuItem } from '@/panels/timeline/ContextMenu'
 import { IconEye, IconGrid, IconList } from '@/panels/timeline/icons'
 import { MIME_ASSETS, laneCountOf, presetShort } from '@/panels/timeline/timelineMath'
@@ -56,7 +56,8 @@ export function LibraryPanel(): ReactNode {
   const aspect = useProjectStore((s) => s.project?.aspect)
   const activeShotId = useProjectStore((s) => s.project?.session.activeShotId ?? null)
   const activeTrackId = useProjectStore((s) => s.project?.session.activeTrackId ?? null)
-  const insertIndex = useProjectStore((s) => s.project?.session.insertIndex ?? null)
+  // Index where the next capture lands (onion "last N" = the frames before it).
+  const insertIndex = useProjectStore((s) => (s.project ? captureSlot(s.project).index : null))
   const onionSettings = useProjectStore((s) => s.project?.session.onion)
   const rawTab = useUiStore((s) => s.libraryTab)
   const selection = useUiStore((s) => s.librarySelection)
@@ -93,7 +94,8 @@ export function LibraryPanel(): ReactNode {
   )
 
   const groups: Group[] = useMemo(() => {
-    const q = filter.trim().toLowerCase()
+    // Only the Storyboard tab has a filter box (captured frames are just numbers).
+    const q = tab === 'storyboard' ? filter.trim().toLowerCase() : ''
     const list = Object.values(assets).filter(
       (a) =>
         matchesTab(a, tab) &&
@@ -179,7 +181,7 @@ export function LibraryPanel(): ReactNode {
       {
         label: `Place at insert point (${track.name})`,
         disabled: track.locked,
-        onSelect: () => placeAssets(ids, track.id, liveInsertIndex(getProject()))
+        onSelect: () => placeAssets(ids, track.id, liveSlotStart(getProject()))
       },
       {
         label: 'Add storyboard pin at playhead',
@@ -271,16 +273,9 @@ export function LibraryPanel(): ReactNode {
         ))}
       </div>
       <div className="lib-tools">
-        <input className="lib-filter" placeholder="Filter frames…" value={filter} onChange={(e) => setFilter(e.target.value)} />
-        <Select<Sort>
-          value={sort}
-          options={[
-            { value: 'oldest', label: 'Oldest' },
-            { value: 'newest', label: 'Newest' }
-          ]}
-          onChange={setSort}
-          className="lib-sort"
-        />
+        {tab === 'storyboard' && (
+          <input className="lib-filter" placeholder="Filter images…" value={filter} onChange={(e) => setFilter(e.target.value)} />
+        )}
         {tab !== 'storyboard' && tab !== 'audio' && (
           <label
             className="lib-showunused"
@@ -295,6 +290,15 @@ export function LibraryPanel(): ReactNode {
             {hiddenUnused > 0 && <span className="dim">({hiddenUnused} hidden)</span>}
           </label>
         )}
+        <Select<Sort>
+          value={sort}
+          options={[
+            { value: 'oldest', label: 'Oldest' },
+            { value: 'newest', label: 'Newest' }
+          ]}
+          onChange={setSort}
+          className="lib-sort"
+        />
       </div>
       {tab === 'storyboard' && (
         <div className="lib-import">
@@ -335,8 +339,8 @@ export function LibraryPanel(): ReactNode {
       >
         {flat.length === 0 && (
           <div className="lib-empty">
-            {filter
-              ? 'No frames match the filter.'
+            {filter && tab === 'storyboard'
+              ? 'No images match the filter.'
               : tab === 'storyboard'
                 ? 'No storyboard images yet. Import some to pin target poses on the timeline.'
                 : hiddenUnused > 0

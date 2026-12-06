@@ -13,7 +13,7 @@ import type { Project } from '@shared/project'
 import { projectLength, shotLength, shotStarts } from '@shared/project'
 import { useHotkey } from '@/app/hotkeys'
 import { useProjectStore } from './projectStore'
-import { activeShot, activeTrack, shotAt } from './selectors'
+import { activeShot, captureSlot, shotAt } from './selectors'
 import { setActiveShot, setPlayhead } from './actions'
 import { toast, useUiStore, type ViewMode } from './uiStore'
 import { showPlayhead } from './viewFollow'
@@ -56,13 +56,8 @@ export function shotRange(p: Project, shotIndex: number): PlayRange {
 
 /** Project frame where the active track's live slot (next capture) sits. */
 export function liveSlotFrame(p: Project): number {
-  const shot = activeShot(p)
-  const track = activeTrack(p)
-  const si = p.shots.indexOf(shot)
-  const at = Math.min(p.session.insertIndex ?? track.frames.length, track.frames.length)
-  let acc = 0
-  for (let i = 0; i < at; i++) acc += track.frames[i].hold
-  return (shotStarts(p)[si] ?? 0) + acc
+  const slot = captureSlot(p)
+  return slot.shotStart + slot.start
 }
 
 /** Short-play range: last `n` frames before the live slot (never crossing into the previous shot). */

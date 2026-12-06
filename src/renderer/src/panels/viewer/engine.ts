@@ -21,6 +21,12 @@ const TOGGLE_MS = 500
 const FLIP_MS = 125
 const HISTOGRAM_MS = 250
 
+/**
+ * Dev timing probe (dev automation `viewerTiming`): when `on`, each render's duration (JS + GPU when `finish`,
+ * which waits for the GPU with gl.finish()) is pushed to `samples`. Off in normal use.
+ */
+export const viewerTiming = { on: false, finish: false, samples: [] as number[] }
+
 export class ViewerEngine {
   private comp: Compositor
   private raf = 0
@@ -92,7 +98,13 @@ export class ViewerEngine {
   private frame = (): void => {
     this.raf = 0
     try {
-      this.render()
+      if (!viewerTiming.on) this.render()
+      else {
+        const t0 = performance.now()
+        this.render()
+        if (viewerTiming.finish) this.comp.gl.finish()
+        viewerTiming.samples.push(performance.now() - t0)
+      }
     } catch (e) {
       console.error('[viewer] render failed', e)
     }
@@ -132,7 +144,8 @@ export class ViewerEngine {
     let nextTick: number | null = null
 
     if (mode === 'frame') {
-      const scene = frameSceneAt(project, project.session.playhead, ui.previewAssetId)
+      const df = project.session.deflicker
+      const scene = frameSceneAt(project, project.session.playhead, ui.previewAssetId, df?.enabled ? df.radius : 0)
       if (scene) {
         source = 'frames'
         frames = scene

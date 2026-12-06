@@ -12,7 +12,8 @@ import { MARKER_COLORS, shotLength, shotStarts } from '@shared/project'
 import { Button, Slider, Toggle, cx } from '@/ui/primitives'
 import { useHotkey } from '@/app/hotkeys'
 import { absPath, getProject, useProjectStore } from '@/state/projectStore'
-import { formatTimecode, locateFrame, onionLayers, shotAt } from '@/state/selectors'
+import { captureSlot, formatTimecode, locateFrame, onionLayers, shotAt } from '@/state/selectors'
+import { dropStart } from '@shared/trackGaps'
 import { addShot, addTrack, setActiveTrack, setInsertIndex, setPlayhead, togglePinnedOnion } from '@/state/actions'
 import { toast, useUiStore, type LibraryTab } from '@/state/uiStore'
 import { showPlayhead } from '@/state/viewFollow'
@@ -57,12 +58,10 @@ import {
   VIDEO_LANE_H,
   buildLanes,
   clampPpf,
-  dropIndex,
   frameAtX,
   frameInShot,
   frameReadout,
   frameToTime,
-  indexStart,
   reachAfter,
   scrollExtent,
   shotIndexAt,
@@ -105,7 +104,14 @@ export function Timeline(): ReactNode {
   const audioClips = useP((p) => p.audioClips, EMPTY as Project['audioClips'])
   const activeShotId = useP((p) => p.session.activeShotId, null)
   const activeTrackId = useP((p) => p.session.activeTrackId, null)
-  const insertIndex = useP((p) => p.session.insertIndex, null)
+  // Where the next capture lands (insert point / gap at the playhead / end): primitives so the playhead moving
+  // over frames doesn't re-render the timeline.
+  const insertIndex = useP((p) => captureSlot(p).index, null)
+  const liveFrame = useP((p) => {
+    const s = captureSlot(p)
+    return s.shotStart + s.start
+  }, 0)
+  const liveMid = useP((p) => captureSlot(p).mode === 'insert', false)
   const onionSettings = useP((p) => p.session.onion, null)
   const selection = useUiStore((s) => s.selection)
   const retakeId = useUiStore((s) => s.retakeTarget)
@@ -127,6 +133,8 @@ export function Timeline(): ReactNode {
   snapRef.current = snap
   const pendingScroll = useRef<number | null>(null)
   const anchorRef = useRef<Id | null>(null)
+  /** Frames being dragged on the timeline (dragover can't read the payload): they count as empty space. */
+  const draggingRef = useRef<Set<Id> | null>(null)
   const { open: openMenu, element: menuElement } = useContextMenu()
   const { ask, element: promptElement } = usePrompt()
 
@@ -153,12 +161,10 @@ export function Timeline(): ReactNode {
   const activeTrackIndex = activeShot ? Math.max(0, activeShot.tracks.findIndex((t) => t.id === activeTrackId)) : 0
   const activeTrack = activeShot?.tracks[activeTrackIndex]
 
-  const live: LiveSlot | null = useMemo(() => {
-    if (!activeTrack) return null
-    const len = activeTrack.frames.length
-    const at = Math.min(insertIndex ?? len, len)
-    return { frame: (starts[activeShotIndex] ?? 0) + indexStart(activeTrack, at), hold: defaultHold, mid: at < len }
-  }, [activeTrack, insertIndex, starts, activeShotIndex, defaultHold])
+  const live: LiveSlot | null = useMemo(
+    () => (activeTrack ? { frame: liveFrame, hold: defaultHold, mid: liveMid } : null),
+    [activeTrack, liveFrame, liveMid, defaultHold]
+  )
 
   const onion = useMemo(() => {
     const m = new Map<Id, OnionKind>()
@@ -275,6 +281,10 @@ export function Timeline(): ReactNode {
   )
 
   // ------------------------------------------------------------ drop targets
+  /**
+   * Where a drop on a lane places frames (shot frame `start`): over a frame, next to it (whichever half); over
+   * empty space, exactly there. Frames being moved (not copied) count as empty: they leave a gap behind.
+   */
   const dropTarget = useCallback((laneIndex: number, e: React.DragEvent<HTMLDivElement>) => {
     const p = getProject()
     const r = e.currentTarget.getBoundingClientRect()
@@ -283,8 +293,9 @@ export function Timeline(): ReactNode {
     const si = shotIndexAt(st, fx)
     const track = p.shots[si]?.tracks[laneIndex]
     if (!track || track.locked) return null
-    const index = dropIndex(track, fx - st[si])
-    return { trackId: track.id, index, frame: st[si] + indexStart(track, index) }
+    const moving = e.altKey || !e.dataTransfer.types.includes(MIME_FRAMES) ? null : draggingRef.current
+    const start = dropStart(track.frames, fx - st[si], moving ? (f) => moving.has(f.id) : undefined)
+    return { trackId: track.id, start, frame: st[si] + start }
   }, [])
 
   const setDropIfChanged = useCallback((d: DropState | null) => {
@@ -395,7 +406,14 @@ export function Timeline(): ReactNode {
             label: 'Insert capture after',
             onSelect: () => {
               setActiveTrack(loc.track.id)
-              setInsertIndex(loc.frameIndex + 1 >= loc.track.frames.length ? null : loc.frameIndex + 1)
+              const next = loc.track.frames[loc.frameIndex + 1]
+              if (next && !next.gapBefore) setInsertIndex(loc.frameIndex + 1)
+              else {
+                // Empty space (a gap or the end) after it: the capture lands right after it, at the playhead.
+                setInsertIndex(null)
+                setPlayhead(loc.start + loc.frame.hold)
+                showPlayhead()
+              }
               toast(`Next capture inserts after ${name}`)
             }
           },
@@ -406,7 +424,13 @@ export function Timeline(): ReactNode {
           { label: 'Hold custom…', onSelect: () => askHold(ids, clientX, clientY, sameHold ?? loc.frame.hold) },
           { separator: true },
           { label: many ? `Duplicate ${ids.length} frames` : 'Duplicate', hint: 'Ctrl+D', onSelect: () => duplicateFrames(ids) },
-          { label: many ? `Delete ${ids.length} frames` : 'Delete', hint: 'Del', danger: true, onSelect: () => deleteFrames(ids) },
+          { label: many ? `Delete ${ids.length} frames` : 'Delete', hint: 'Del · leaves a gap', danger: true, onSelect: () => deleteFrames(ids) },
+          {
+            label: many ? `Ripple delete ${ids.length} frames` : 'Ripple delete',
+            hint: 'Shift+Del · closes the gap',
+            danger: true,
+            onSelect: () => deleteFrames(ids, true)
+          },
           { separator: true },
           { label: pinned ? 'Unpin onion skin' : 'Pin as onion skin', onSelect: () => togglePinnedOnion(loc.frame.assetId) },
           { label: 'Preview in viewer', onSelect: () => previewAsset(loc.frame.assetId) },
@@ -436,6 +460,7 @@ export function Timeline(): ReactNode {
         }
         e.dataTransfer.setData(MIME_FRAMES, JSON.stringify(ids))
         e.dataTransfer.effectAllowed = 'copyMove'
+        draggingRef.current = new Set(ids)
       },
 
       eyeClick(assetId) {
@@ -450,6 +475,9 @@ export function Timeline(): ReactNode {
         const p = getProject()
         const track = p.shots[shotAt(p, f).shotIndex]?.tracks[laneIndex]
         if (track && track.id !== p.session.activeTrackId) setActiveTrack(track.id)
+        // Clicking empty lane (a gap, or past the end) means "shoot here": drop any insert point so the next
+        // capture lands at the click.
+        else if (p.session.insertIndex != null) setInsertIndex(null)
         setPlayhead(f)
         showPlayhead()
       },
@@ -478,8 +506,8 @@ export function Timeline(): ReactNode {
         const framesRaw = e.dataTransfer.getData(MIME_FRAMES)
         const assetsRaw = e.dataTransfer.getData(MIME_ASSETS)
         try {
-          if (framesRaw) moveFrames(JSON.parse(framesRaw) as Id[], t.trackId, t.index, e.altKey)
-          else if (assetsRaw) placeAssets(JSON.parse(assetsRaw) as Id[], t.trackId, t.index)
+          if (framesRaw) moveFrames(JSON.parse(framesRaw) as Id[], t.trackId, t.start, e.altKey)
+          else if (assetsRaw) placeAssets(JSON.parse(assetsRaw) as Id[], t.trackId, t.start)
         } catch {
           // malformed drag payload: ignore
         }
@@ -630,8 +658,10 @@ export function Timeline(): ReactNode {
 
   // ------------------------------------------------------------ hotkeys
   const sel = (): Id[] => useUiStore.getState().selection
-  useHotkey('Delete', 'Delete selected frames', () => void deleteFrames(sel()))
-  useHotkey('Backspace', 'Delete selected frames', () => void deleteFrames(sel()))
+  useHotkey('Delete', 'Delete selected frames (leaves a gap)', () => void deleteFrames(sel()))
+  useHotkey('Backspace', 'Delete selected frames (leaves a gap)', () => void deleteFrames(sel()))
+  useHotkey('Shift+Delete', 'Ripple delete selected frames (later frames slide left)', () => void deleteFrames(sel(), true))
+  useHotkey('Shift+Backspace', 'Ripple delete selected frames (later frames slide left)', () => void deleteFrames(sel(), true))
   useHotkey('Ctrl+D', 'Duplicate selected frames', () => void duplicateFrames(sel()))
   useHotkey('Equal', 'Increase hold', () => changeHold(sel(), 1), true)
   useHotkey('Shift+Equal', 'Increase hold', () => changeHold(sel(), 1), true)
@@ -731,7 +761,10 @@ export function Timeline(): ReactNode {
         className="tl-scroll"
         ref={scrollRef}
         onScroll={updateWindow}
-        onDragEnd={() => setDropIfChanged(null)}
+        onDragEnd={() => {
+          draggingRef.current = null
+          setDropIfChanged(null)
+        }}
       >
         <div className="tl-content" style={{ width: HEADER_W + contentW }}>
           <div className="tl-sticky-top">

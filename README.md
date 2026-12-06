@@ -55,7 +55,8 @@ Click the camera pill in the title bar to pick and connect a camera.
 | Shift+click on live view | Autofocus on that point |
 | + / − | Hold of selected frames |
 | I | Insert next capture before the selected frame |
-| Delete | Remove selected frames from the track (files stay in the library). Deleting the frame you're looking at goes back to live view, and the next capture fills its place |
+| Delete / Backspace | Remove selected frames from the track (files stay in the library) and leave a gap: later frames keep their position. Deleting the frame you're looking at goes back to live view, and the next capture fills its place |
+| Shift+Delete | Ripple delete: remove selected frames and close the gap (later frames slide left) |
 | Ctrl+D | Duplicate frames · Ctrl+Z / Ctrl+Shift+Z undo / redo |
 | Esc | Stop / clear selection, insert point, retake |
 
@@ -70,6 +71,22 @@ Click the camera pill in the title bar to pick and connect a camera.
 
 Sizes: camera size, 4K, HD or 1280 wide (aspect kept). RAW captures export from their 1920px previews.
 Encoding uses the bundled ffmpeg (`ffmpeg-static`).
+
+### Deflicker
+
+**Deflicker** under the viewer (next to Hold) evens out small frame-to-frame exposure changes in frame view
+and playback; **Light / Normal / Strong** averages over ±2 / ±4 / ±8 frames. Live view, onion skins and
+library previews are never changed. The export dialog's **Reduce flicker** checkbox (on when the viewer's
+Deflicker is on) applies the same correction to video and image sequences, and to each track on its own in
+the per-track export.
+
+How it works: each frame's brightness is measured once from its thumbnail (mean R, G, B of a 4×4 grid of
+blocks), in the background after capture or when a project opens, and stored in the project file. A frame's
+gain is the brightness of its neighbours on the same track (a weighted average over the window) divided by its
+own, measured as the median of the per-block ratios, so a puppet moving through part of the frame doesn't
+count. Holds count once. Neighbours more than 30% brighter or darker are treated as a deliberate lighting
+change and left out. The gain is limited to 0.8–1.25 (colour within ±5% of it) and applied as a single
+multiply on the GPU, so playback costs nothing extra.
 
 ### Audio
 
@@ -91,6 +108,14 @@ Encoding uses the bundled ffmpeg (`ffmpeg-static`).
 - Clicking or scrubbing the timeline shows the frame under the playhead. Where the track you're working on
   has no frame yet, the viewer switches to live view instead. Clicking a lane or frame makes that track the
   working track.
+- Frames keep their position: deleting or moving frames away leaves an empty gap (nothing from that track
+  shows there; other tracks show through, else black). Inserting, dropping or lengthening a hold pushes the
+  frames after it, but a gap after them absorbs the push first, so frames beyond it stay put.
+- Capturing with the playhead on empty space of the working track (a gap, or past its end) puts the frame at
+  the playhead and moves on to the next frame, so repeated captures fill a gap left to right; once the gap is
+  full it carries on as an insert before the next frame. With the playhead on a frame, a capture appends to the
+  end of the track (or goes to the insert point if one is set). Clicking empty lane space clears the insert
+  point. Dropping frames on empty lane space puts them exactly there.
 - Split lines are stored per frame. Editing a split (or dropping a track on a region) changes only the frame
   shown; with several frames selected (Shift/Ctrl+click), all of them snap to the split you're editing.
   Frames not shot yet start with the split of the frame before them.

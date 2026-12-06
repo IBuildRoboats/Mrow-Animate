@@ -1,16 +1,15 @@
 import { describe, expect, it } from 'vitest'
 import { newProject, newShot, newTrack } from '@shared/factory'
 import { shotStarts, type FrameAsset } from '@shared/project'
+import { dropStart } from '@shared/trackGaps'
 import {
   SCROLL_PAD,
   TAIL_PX,
   boundaryAtX,
   buildLanes,
-  dropIndex,
   frameAtX,
   frameInShot,
   frameToTime,
-  indexStart,
   laneCountOf,
   presetShort,
   reachAfter,
@@ -88,15 +87,28 @@ describe('timelineMath', () => {
     expect(sliceVisible(lane.cells, end, 7, 100)).toEqual([])
   })
 
-  it('computes drop indices against frame midpoints', () => {
+  it('drops next to frames (by midpoint) and exactly at the pointer in empty space', () => {
     const t = project().shots[0].tracks[0] // holds 1,2,1
-    expect(dropIndex(t, 0.2)).toBe(0)
-    expect(dropIndex(t, 0.6)).toBe(1)
-    expect(dropIndex(t, 1.9)).toBe(1)
-    expect(dropIndex(t, 2.1)).toBe(2)
-    expect(dropIndex(t, 50)).toBe(3)
-    expect(indexStart(t, 2)).toBe(3)
-    expect(indexStart(t, 3)).toBe(4)
+    expect(dropStart(t.frames, 0.2)).toBe(0)
+    expect(dropStart(t.frames, 0.6)).toBe(1)
+    expect(dropStart(t.frames, 1.9)).toBe(1)
+    expect(dropStart(t.frames, 2.1)).toBe(3)
+    expect(dropStart(t.frames, 50.7)).toBe(50) // past the end: the frame under the pointer
+    // Frames being moved count as empty space.
+    expect(dropStart(t.frames, 2.1, (f) => f.id === 'fb')).toBe(2)
+  })
+
+  it('lays out gaps as empty lane', () => {
+    const p = project()
+    p.shots[0].tracks[0].frames[1].gapBefore = 3 // fa@0, gap 3, fb@4 (x2), fc@6
+    const lanes = buildLanes(p.shots, p.assets, shotStarts(p))
+    expect(shotStarts(p)).toEqual([0, 7])
+    expect(lanes[0].cells.map((c) => [c.id, c.start])).toEqual([
+      ['fa', 0],
+      ['fb', 4],
+      ['fc', 6],
+      ['fe', 7]
+    ])
   })
 
   it('misc helpers', () => {

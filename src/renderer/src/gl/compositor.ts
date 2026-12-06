@@ -15,7 +15,7 @@
  */
 import type { FrameAsset } from '@shared/project'
 import { fitLongEdge, type Rect } from './math'
-import { FINAL_FRAG, MAX_LAYERS, MAX_LINES, MAX_REGIONS, ONION_FRAG, VERT, uploadSplitLines } from './shaders'
+import { FINAL_FRAG, MAX_LAYERS, MAX_LINES, MAX_REGIONS, ONION_FRAG, VERT, uploadRegionGains, uploadSplitLines } from './shaders'
 import { LayerArray } from './layerArray'
 
 export const ONION_PROXY_EDGE = 1280
@@ -45,8 +45,11 @@ export interface FramesInput {
   aspect: number
   /** Split polylines (see shared/splitGeometry.ts). */
   lines: { points: { x: number; y: number }[]; feather: number }[]
-  /** Regions to stitch: side mask (bit i = '+' of line i) and index into `assets`. */
-  regions: { mask: number; asset: number }[]
+  /**
+   * Regions to stitch: side mask (bit i = '+' of line i), index into `assets`, and the deflicker gain of that
+   * region's track image (R, G, B; missing = 1).
+   */
+  regions: { mask: number; asset: number; gain?: readonly number[] }[]
 }
 
 export interface RenderInput {
@@ -431,6 +434,7 @@ export class Compositor {
     else {
       gl.uniform1i(this.u(p, 'u_lineCount'), 0)
       gl.uniform1i(this.u(p, 'u_regionCount'), 0)
+      uploadRegionGains(gl, (name) => this.u(p, name), [])
     }
 
     gl.bindFramebuffer(gl.FRAMEBUFFER, null)
@@ -477,6 +481,7 @@ export class Compositor {
       this.u(p, 'u_regionSlot'),
       new Float32Array(regions.length ? regions.map((r) => slots[r.asset] ?? slots[0]) : [slots[0]])
     )
+    uploadRegionGains(gl, (name) => this.u(p, name), regions.map((r) => r.gain))
   }
 
   /** Renders the base image (no onion, no peaking) into a small FBO and bins it. */

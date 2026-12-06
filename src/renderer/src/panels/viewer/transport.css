@@ -51,3 +51,19 @@
 .tb-spacer {
   flex: 1;
 }
+.tb .ui-select {
+  height: 24px;
+  font-size: var(--fs-sm);
+}
+/* Deflicker: still measuring some frames */
+.tb-busy {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent);
+  animation: tb-busy 1s ease-in-out infinite alternate;
+}
+@keyframes tb-busy {
+  from { opacity: 0.25; }
+  to { opacity: 1; }
+}

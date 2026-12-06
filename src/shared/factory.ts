@@ -72,6 +72,7 @@ export function migrateProject(raw: unknown): Project {
   } as Project
   merged.session.onion = { ...defaultSession().onion, ...(p.session?.onion ?? {}) }
   merged.session.guides = { ...defaultSession().guides, ...(p.session?.guides ?? {}) }
+  merged.session.deflicker = { ...defaultSession().deflicker, ...(p.session?.deflicker ?? {}) }
   if (!merged.shots?.length) merged.shots = base.shots
   // Projects from before the audio library have no audioAssets.
   if (!merged.audioAssets || typeof merged.audioAssets !== 'object') merged.audioAssets = {}

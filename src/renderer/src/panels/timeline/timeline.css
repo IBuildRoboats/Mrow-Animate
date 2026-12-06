@@ -309,7 +309,7 @@
   background: var(--bg);
 }
 .tl-vlane.active {
-  background: #1a1716;
+  background: #1c1612;
 }
 .tl-seg,
 .tl-noseg {
@@ -382,6 +382,13 @@
 .tl-cell:hover::after {
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.35);
 }
+/* Onion frames: the purple box outlines the whole frame (exactly over its edges). */
+.tl-cell.onion-auto::after {
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+.tl-cell.onion-pinned::after {
+  box-shadow: inset 0 0 0 2px var(--accent);
+}
 .tl-cell.selected::after {
   background: rgba(155, 92, 255, 0.22);
   box-shadow: inset 0 0 0 2px var(--accent);
@@ -413,8 +420,8 @@
 }
 .tl-eye {
   position: absolute;
-  left: 2px;
-  top: 2px;
+  left: 0;
+  top: 0;
   width: 17px;
   height: 14px;
   display: none;
@@ -422,7 +429,7 @@
   justify-content: center;
   padding: 0;
   border: none;
-  border-radius: 3px;
+  border-radius: 2px 0 3px 0;
   background: rgba(0, 0, 0, 0.65);
   color: #fff;
   cursor: pointer;
@@ -434,7 +441,6 @@
 .tl-cell.onion-auto .tl-eye {
   display: flex;
   color: var(--accent);
-  box-shadow: inset 0 0 0 1px var(--accent);
 }
 .tl-cell.onion-pinned .tl-eye {
   display: flex;
@@ -459,7 +465,9 @@
   top: 14px;
   bottom: 2px;
   border: 1.5px dashed var(--accent);
-  border-radius: 3px;
+  border-radius: 2px;
+  box-sizing: border-box;
+  overflow: hidden;
   background: rgba(155, 92, 255, 0.07);
   color: var(--accent);
   font-size: 10px;

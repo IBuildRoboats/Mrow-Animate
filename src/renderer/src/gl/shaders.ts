@@ -58,6 +58,33 @@ export function uploadSplitLines(
   gl.uniform1fv(u('u_feather'), new Float32Array(ls.map((l) => l.feather)))
 }
 
+/**
+ * Deflicker (shared/deflicker.ts): one RGB gain per stitched region (= per track image), applied as a plain
+ * multiply of the sRGB-encoded colour, which is an exposure change in linear light. Shared by the viewer
+ * (FINAL_FRAG `stitched`) and the export renderer so both correct identically. Gains of 1 = off.
+ */
+export const GAIN_GLSL = /* glsl */ `
+uniform vec3 u_regionGain[${MAX_REGIONS}];
+vec3 applyGain(vec3 c, vec3 gain) {
+  return c * gain;
+}
+`
+
+/** Uploads per-region gains for GAIN_GLSL (missing entries = 1). */
+export function uploadRegionGains(
+  gl: WebGL2RenderingContext,
+  u: (name: string) => WebGLUniformLocation | null,
+  gains: readonly (readonly number[] | null | undefined)[]
+): void {
+  const n = Math.max(1, Math.min(MAX_REGIONS, gains.length))
+  const buf = new Float32Array(n * 3).fill(1)
+  for (let i = 0; i < n; i++) {
+    const g = gains[i]
+    if (g) buf.set([g[0], g[1], g[2]], i * 3)
+  }
+  gl.uniform3fv(u('u_regionGain'), buf)
+}
+
 export const VERT = /* glsl */ `#version 300 es
 uniform bool u_fbo;
 out vec2 v_uv;
@@ -150,7 +177,8 @@ void main() {
  * Final on-screen pass (runs per rendered frame, drawn into the letterboxed viewport).
  *
  * u_source: 0 = live texture, 1 = a single onion array layer (toggle / flip), 2 = frame array
- *           (single frame or stitched split-line composite), 3 = nothing (black).
+ *           (single frame or stitched split-line composite, each region times its deflicker gain),
+ *           3 = nothing (black).
  * u_onionMode (only with source 0): 0 none, 1 blend, 2 tint, 3 difference.
  */
 export const FINAL_FRAG = /* glsl */ `#version 300 es
@@ -181,11 +209,11 @@ ${SPLIT_GLSL}
 uniform int u_regionCount;
 uniform int u_regionMask[${MAX_REGIONS}];
 uniform float u_regionSlot[${MAX_REGIONS}];
-
+${GAIN_GLSL}
 const vec3 LUMA = vec3(0.2126, 0.7152, 0.0722);
 
 vec3 stitched(vec2 uv) {
-  if (u_lineCount == 0 || u_regionCount <= 1) return texture(u_frames, vec3(uv, u_regionSlot[0])).rgb;
+  if (u_lineCount == 0 || u_regionCount <= 1) return applyGain(texture(u_frames, vec3(uv, u_regionSlot[0])).rgb, u_regionGain[0]);
   // Soft side membership per line, measured in image widths (feather is a fraction of width).
   float side[${MAX_LINES}];
   vec2 p = vec2(uv.x, uv.y / u_aspect);
@@ -203,11 +231,11 @@ vec3 stitched(vec2 uv) {
       w *= ((u_regionMask[r] >> l) & 1) == 1 ? side[l] : 1.0 - side[l];
     }
     if (w > 1e-4) {
-      acc += w * texture(u_frames, vec3(uv, u_regionSlot[r])).rgb;
+      acc += w * applyGain(texture(u_frames, vec3(uv, u_regionSlot[r])).rgb, u_regionGain[r]);
       wsum += w;
     }
   }
-  return wsum > 0.0 ? acc / wsum : texture(u_frames, vec3(uv, u_regionSlot[0])).rgb;
+  return wsum > 0.0 ? acc / wsum : applyGain(texture(u_frames, vec3(uv, u_regionSlot[0])).rgb, u_regionGain[0]);
 }
 
 float lumaAt(vec2 uv) {

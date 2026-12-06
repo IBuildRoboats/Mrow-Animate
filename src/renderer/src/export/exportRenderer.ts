@@ -4,6 +4,8 @@
  * `stitched`): soft side membership per polyline (smoothstep over the feather on the signed distance,
  * in image widths), region weight = product.
  *
+ * Each lane's image is multiplied by its deflicker gain (gl/shaders.ts GAIN_GLSL, same as the viewer).
+ *
  * Modes:
  *  - 'final': the stitched picture (black where nothing exists).
  *  - 'lane':  one track's own image, alpha = its matte (see below).
@@ -14,7 +16,7 @@
  * of the final pixel comes from track j.
  */
 import type { PlanStep } from './plan'
-import { MAX_LINES, MAX_REGIONS, SPLIT_GLSL, uploadSplitLines } from '@/gl/shaders'
+import { GAIN_GLSL, MAX_LINES, MAX_REGIONS, SPLIT_GLSL, uploadRegionGains, uploadSplitLines } from '@/gl/shaders'
 
 const SLOTS = 8
 
@@ -42,6 +44,8 @@ uniform int u_regionCount;
 uniform int u_regionMask[${MAX_REGIONS}];
 uniform int u_regionSlot[${MAX_REGIONS}];
 uniform int u_regionLane[${MAX_REGIONS}];
+${GAIN_GLSL}
+uniform vec3 u_targetGain; // deflicker gain of the lane's own image (mode 1)
 
 vec4 tex(int s, vec2 uv) {
 ${Array.from({ length: SLOTS }, (_, i) => `  if (s == ${i}) return texture(u_t${i}, uv);`).join('\n')}
@@ -66,7 +70,7 @@ void main() {
       w *= ((u_regionMask[r] >> l) & 1) == 1 ? side[l] : 1.0 - side[l];
     }
     if (w > 1e-6) {
-      if (u_mode == 0) acc += w * tex(u_regionSlot[r], uv).rgb;
+      if (u_mode == 0) acc += w * applyGain(tex(u_regionSlot[r], uv).rgb, u_regionGain[r]);
       wsum += w;
       if (u_regionLane[r] == u_target) wTarget += w;
       if (u_regionLane[r] <= u_target) wBelow += w;
@@ -81,7 +85,7 @@ void main() {
     o = vec4(vec3(alpha), 1.0);
     return;
   }
-  o = vec4(tex(u_targetSlot, uv).rgb, alpha);
+  o = vec4(applyGain(tex(u_targetSlot, uv).rgb, u_targetGain), alpha);
 }`
 
 export type RenderMode = 'final' | 'lane' | 'matte'
@@ -168,8 +172,11 @@ export class ExportRenderer {
     }
   }
 
-  /** Renders a step; returns top-down RGBA bytes (a new buffer each call). */
-  render(step: PlanStep, mode: RenderMode, lane = 0): Uint8Array {
+  /**
+   * Renders a step; returns top-down RGBA bytes (a new buffer each call). `gains` = deflicker gain of each
+   * lane's image (indexed by lane; missing = 1), the same per-image multiply the viewer applies.
+   */
+  render(step: PlanStep, mode: RenderMode, lane = 0, gains?: readonly (readonly number[] | null | undefined)[]): Uint8Array {
     const gl = this.gl
     const slots: string[] = []
     const slotOf = (id: string | null): number => {
@@ -196,6 +203,9 @@ export class ExportRenderer {
       gl.uniform1iv(this.u('u_regionSlot'), regionSlots)
       gl.uniform1iv(this.u('u_regionLane'), regions.map((r) => r.lane))
     }
+    uploadRegionGains(gl, (name) => this.u(name), regions.map((r) => gains?.[r.lane]))
+    const tg = gains?.[lane] ?? [1, 1, 1]
+    gl.uniform3f(this.u('u_targetGain'), tg[0], tg[1], tg[2])
     gl.clearColor(0, 0, 0, 0)
     gl.clear(gl.COLOR_BUFFER_BIT)
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4)
