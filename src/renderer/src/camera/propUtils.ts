@@ -80,6 +80,53 @@ export function isKelvinWb(wb: CameraProperty | undefined): boolean {
 }
 
 // ---------------------------------------------------------------------------------------------
+// Battery
+
+export interface BatteryInfo {
+  /** 0..100 (approximate for word levels like "Half"); null when on mains power. */
+  level: number | null
+  ac: boolean
+  /** Short text for the header: "75%", "AC", "Low". */
+  text: string
+  /** 'low' at <= 25 %, 'critical' at <= 10 %. */
+  status: 'ok' | 'low' | 'critical'
+}
+
+/** Level words some cameras report instead of a percentage (libgphoto2 on Canon EOS, PTP enums). */
+const BATTERY_WORDS: Record<string, number> = {
+  full: 100,
+  high: 100,
+  normal: 100,
+  half: 50,
+  medium: 50,
+  low: 10,
+  empty: 0
+}
+
+/**
+ * Parses the batteryLevel property value ("75%", "75", "AC", "Low", …). Null when the camera doesn't report a
+ * usable battery level ("Undefined", unknown text, empty).
+ */
+export function parseBattery(value: string | undefined | null): BatteryInfo | null {
+  const v = (value ?? '').trim()
+  if (!v) return null
+  if (/^(ac|ac power|ac adapter|dc|mains|external)$/i.test(v)) return { level: null, ac: true, text: 'AC', status: 'ok' }
+  const m = /^(\d{1,3}(?:\.\d+)?)\s*%?$/.exec(v)
+  let level: number
+  let text: string
+  if (m) {
+    level = Math.max(0, Math.min(100, Math.round(Number(m[1]))))
+    text = `${level}%`
+  } else {
+    const w = BATTERY_WORDS[v.toLowerCase()]
+    if (w == null) return null
+    level = w
+    text = v[0].toUpperCase() + v.slice(1).toLowerCase()
+  }
+  return { level, ac: false, text, status: level <= 10 ? 'critical' : level <= 25 ? 'low' : 'ok' }
+}
+
+// ---------------------------------------------------------------------------------------------
 // Presets
 
 /** Property ids that always belong in a preset (the "big four" and friends). */
@@ -95,7 +142,7 @@ export const PRESET_IDS: string[] = [
 ]
 
 /** Never stored in presets: capture format is per project, not per lighting setup. */
-const PRESET_EXCLUDE = new Set<string>([PROP.quality, 'resolution', 'batteryLevel', 'shotsLeft', PROP.driveMode])
+const PRESET_EXCLUDE = new Set<string>([PROP.quality, 'resolution', PROP.batteryLevel, 'shotsLeft', PROP.driveMode])
 
 /** Current camera values worth saving in a preset: important props + every writable exposure/image prop. */
 export function presetSettingsFromProps(props: CameraProperty[]): Record<string, string> {

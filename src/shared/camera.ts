@@ -41,7 +41,13 @@ export const PROP = {
   exposureComp: 'exposureComp',
   driveMode: 'driveMode',
   afMode: 'afMode',
-  meteringMode: 'meteringMode'
+  meteringMode: 'meteringMode',
+  /**
+   * Read-only battery level, shown in the Camera panel header (not in the settings list). Value: "75%", "AC",
+   * or a camera word such as "Low" / "Half" (gphoto2 on some bodies). Bridges re-read it about once a minute and
+   * after captures and push `propertyChanged` when it changes. Absent = camera doesn't report a battery.
+   */
+  batteryLevel: 'batteryLevel'
 } as const
 
 export interface CameraProperty {

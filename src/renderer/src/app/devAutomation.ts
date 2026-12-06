@@ -15,6 +15,8 @@ import { getProject, mutate } from '@/state/projectStore'
 import { activeShot } from '@/state/selectors'
 import { editSplit, splitContext } from '@/state/splitContext'
 import { newId } from '@shared/factory'
+import { usePrefsStore, type Prefs } from '@/state/prefsStore'
+import { useLiveViewIdleStore } from '@/camera/liveViewIdle'
 
 type Step =
   | { create: string; name: string }
@@ -42,6 +44,8 @@ type Step =
   | { clickSel: string }
   | { type: { sel: string; text: string } }
   | { windowSize: { w: number; h: number } }
+  | { prefs: Partial<Prefs> }
+  | { activity: 'pointermove' | 'keydown' }
   | { screenshot: string }
   | { quit: true }
 
@@ -126,6 +130,11 @@ export async function runDevScript(): Promise<void> {
         Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(el, s.type.text)
         el.dispatchEvent(new Event('input', { bubbles: true }))
         el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+      } else if ('prefs' in s) {
+        usePrefsStore.getState().set(s.prefs)
+      } else if ('activity' in s) {
+        // Synthetic user activity (live view inactivity shutoff).
+        window.dispatchEvent(s.activity === 'keydown' ? new KeyboardEvent('keydown', { key: 'Shift', bubbles: true }) : new PointerEvent('pointermove', { bubbles: true }))
       } else if ('windowSize' in s) {
         window.resizeTo(s.windowSize.w, s.windowSize.h)
       } else if ('setHold' in s) {
@@ -148,6 +157,8 @@ export async function runDevScript(): Promise<void> {
       } else if ('logState' in s) {
         const p = getProject()
         const ui = useUiStore.getState()
+        const cam = useCameraStore.getState()
+        log(`STATE liveView=${cam.liveView} idle=${useLiveViewIdleStore.getState().phase} shutoff=${usePrefsStore.getState().liveViewShutoffSec}s`)
         log(`STATE fps=${p.fps} view=${ui.viewMode} playhead=${p.session.playhead} track=${p.session.activeTrackId} splits=${JSON.stringify(activeShot(p).splits.map((k) => ({ f: k.frame, n: k.lines.length, a: k.lines[0]?.a, r: k.regions })))}`)
       }
       else if ('screenshot' in s) {

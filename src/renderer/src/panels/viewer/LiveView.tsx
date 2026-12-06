@@ -24,6 +24,8 @@ import { useSplitContext } from '@/state/splitContext'
 import { currentTrackDrag, dropLines, dropTrackOnRegion, isTrackDrag, trackDragLabel, type TrackDragPayload } from './trackDrop'
 import { toast } from '@/state/uiStore'
 import { cameraActions } from '@/camera/manager'
+import { useLiveViewIdleStore } from '@/camera/liveViewIdle'
+import { formatShutoff } from '@/camera/idleShutoff'
 import { IconCamera, IconFrame } from './icons'
 import './viewer.css'
 
@@ -118,6 +120,9 @@ export function LiveView(): ReactNode {
   const previewAssetId = useUiStore((s) => s.previewAssetId)
   const connected = useCameraStore((s) => s.connected)
   const liveViewOn = useCameraStore((s) => s.liveView)
+  const idlePhase = useLiveViewIdleStore((s) => s.phase)
+  const pausedAfter = useLiveViewIdleStore((s) => s.pausedAfterSec)
+  const idlePaused = connected && !liveViewOn && pausedAfter != null && idlePhase !== 'active'
   const properties = useCameraStore((s) => s.properties)
   const lvZoom = useCameraStore((s) => s.lvZoom)
   const lvZoomCenter = useCameraStore((s) => s.lvZoomCenter)
@@ -249,7 +254,11 @@ export function LiveView(): ReactNode {
                 ? 'No camera connected'
                 : liveViewOn
                   ? 'Waiting for live view…'
-                  : 'Live view is off'
+                  : idlePaused
+                    ? idlePhase === 'resuming'
+                      ? 'Resuming live view…'
+                      : 'Live view paused'
+                    : 'Live view is off'
           }
           hint={
             !liveish
@@ -258,7 +267,9 @@ export function LiveView(): ReactNode {
                 ? 'Use Camera status in the title bar to connect. Webcams and HDMI capture devices work too.'
                 : liveViewOn
                   ? `Connected to ${connected.name}.`
-                  : 'Start live view from the Camera panel.'
+                  : idlePaused
+                    ? `Turned off after ${formatShutoff(pausedAfter)} without activity to save the camera's battery. Move the mouse or press a key to resume.`
+                    : 'Start live view from the Camera panel.'
           }
         />
       )}

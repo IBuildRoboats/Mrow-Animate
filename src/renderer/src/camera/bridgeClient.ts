@@ -346,6 +346,9 @@ class BridgeClient implements CameraDriver {
     this.queuedFrame = null
     if (!this.available()) return
     await this.call('stopLiveView', {})
+    // Frames that arrived before the camera stopped may still be decoding: drop those too.
+    this.lvGeneration++
+    this.queuedFrame = null
   }
 
   async setLiveViewZoom(zoom: number, center: { x: number; y: number }): Promise<void> {

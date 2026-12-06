@@ -4,6 +4,7 @@ import type { CameraInfo } from '@shared/camera'
 import { Button, Pill, cx } from '@/ui/primitives'
 import { useCameraStore } from '@/state/cameraStore'
 import { cameraActions, driverLabel, initCameras } from '@/camera/manager'
+import { useLiveViewIdleStore } from '@/camera/liveViewIdle'
 import { Popover } from './Popover'
 import { UsbSetup, useUsbCameras } from './UsbSetup'
 import './camera.css'
@@ -22,6 +23,7 @@ export function CameraStatus(): ReactNode {
   const [refreshing, setRefreshing] = useState(false)
   const anchor = useRef<HTMLButtonElement>(null)
   const usb = useUsbCameras()
+  const idlePaused = useLiveViewIdleStore((st) => st.phase === 'paused' || st.phase === 'resuming')
 
   useEffect(() => {
     initCameras()
@@ -30,8 +32,9 @@ export function CameraStatus(): ReactNode {
   let tone: 'ok' | 'warn' | 'danger' | 'muted' = 'muted'
   let text = 'No camera'
   if (s.connected) {
-    tone = s.liveView || !s.connected.caps.liveView ? 'ok' : 'warn'
-    text = [s.connected.name, s.connected.port, s.liveView ? 'Live' : s.connected.caps.liveView ? 'No live view' : null]
+    const paused = !s.liveView && idlePaused
+    tone = s.liveView || !s.connected.caps.liveView ? 'ok' : paused ? 'muted' : 'warn'
+    text = [s.connected.name, s.connected.port, s.liveView ? 'Live' : paused ? 'Live view paused' : s.connected.caps.liveView ? 'No live view' : null]
       .filter(Boolean)
       .join(' · ')
   } else if (s.connecting) {

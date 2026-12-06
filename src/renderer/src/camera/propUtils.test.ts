@@ -8,6 +8,7 @@ import {
   isPresetModified,
   nearestOption,
   orderPresetKeys,
+  parseBattery,
   planFocusSteps,
   presetChanges,
   presetSettingsFromProps,
@@ -165,5 +166,23 @@ describe('zoom', () => {
   it('crops', () => {
     expect(zoomCrop(1000, 500, 5, { x: 0.5, y: 0.5 })).toEqual({ sx: 400, sy: 200, sw: 200, sh: 100 })
     expect(zoomCrop(1000, 500, 10, { x: 1, y: 0 })).toEqual({ sx: 900, sy: 0, sw: 100, sh: 50 })
+  })
+})
+
+describe('parseBattery', () => {
+  it('reads percentages, AC and level words', () => {
+    expect(parseBattery('75%')).toEqual({ level: 75, ac: false, text: '75%', status: 'ok' })
+    expect(parseBattery('25')).toMatchObject({ level: 25, text: '25%', status: 'low' })
+    expect(parseBattery('10%')).toMatchObject({ status: 'critical' })
+    expect(parseBattery('26%')).toMatchObject({ status: 'ok' })
+    expect(parseBattery('AC')).toEqual({ level: null, ac: true, text: 'AC', status: 'ok' })
+    expect(parseBattery('LOW')).toMatchObject({ level: 10, text: 'Low', status: 'critical' })
+    expect(parseBattery('Half')).toMatchObject({ level: 50, status: 'ok' })
+    expect(parseBattery('140%')).toMatchObject({ level: 100 })
+  })
+  it('ignores unknown or missing values', () => {
+    expect(parseBattery(undefined)).toBeNull()
+    expect(parseBattery('')).toBeNull()
+    expect(parseBattery('Undefined')).toBeNull()
   })
 })

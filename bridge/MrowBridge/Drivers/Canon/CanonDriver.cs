@@ -256,6 +256,13 @@ internal sealed class CanonSession : ICameraSession
     // Capture
     private readonly SemaphoreSlim _captureLock = new(1, 1);
     private TaskCompletionSource<IntPtr>? _pendingTransfer;
+
+    // Battery: the SDK usually reports level changes itself; a cheap re-read every minute (and after each capture)
+    // covers bodies that don't. Only pushed when it differs from what the client last got.
+    private static readonly TimeSpan BatteryPoll = TimeSpan.FromMinutes(1);
+    private static readonly PropDef BatteryDef = Array.Find(Defs, d => d.Id == PropIds.BatteryLevel)!;
+    private Timer? _batteryTimer;
+    private string? _batterySent;
     private TaskCompletionSource<bool>? _afDone;
 
     public CameraInfo Info { get; }
@@ -288,7 +295,22 @@ internal sealed class CanonSession : ICameraSession
         var name = TryGetString(_cam, Eds.kEdsPropID_ProductName);
         if (!string.IsNullOrWhiteSpace(name)) Info.Name = name;
         Log.Info($"Canon: session open on {Info.Name} ({Info.Port})");
+        _batteryTimer = new Timer(_ => PollBattery(), null, BatteryPoll, BatteryPoll);
     });
+
+    /// <summary>Queues one battery read on the SDK thread (skipped while a capture is in progress).</summary>
+    private void PollBattery()
+    {
+        if (_dead || _lvPaused || Volatile.Read(ref _disposed) == 1) return;
+        _t.Post(() =>
+        {
+            if (_cam == IntPtr.Zero || _dead) return;
+            var p = ReadProperty(BatteryDef);
+            if (p == null || p.Value == _batterySent) return;
+            _batterySent = p.Value;
+            _sink.PropertyChanged(p);
+        });
+    }
 
     private void PrepareHostSave()
     {
@@ -303,6 +325,7 @@ internal sealed class CanonSession : ICameraSession
     public async ValueTask DisposeAsync()
     {
         if (Interlocked.Exchange(ref _disposed, 1) == 1) return;
+        if (_batteryTimer != null) await _batteryTimer.DisposeAsync().ConfigureAwait(false);
         try { await StopLiveViewAsync().ConfigureAwait(false); }
         catch (Exception ex) { Log.Warn($"Canon: stop live view on close failed: {ex.Message}"); }
         _pendingTransfer?.TrySetException(new BridgeException("Camera closed"));
@@ -348,7 +371,9 @@ internal sealed class CanonSession : ICameraSession
                 {
                     if (_cam == IntPtr.Zero || _dead) return;
                     var p = ReadProperty(def);
-                    if (p != null) _sink.PropertyChanged(p);
+                    if (p == null) return;
+                    if (def == BatteryDef) _batterySent = p.Value;
+                    _sink.PropertyChanged(p);
                 });
             }
         }
@@ -873,6 +898,8 @@ internal sealed class CanonSession : ICameraSession
         {
             _pendingTransfer = null;
             _lvPaused = false;
+            // A shot is the biggest battery drain: look again soon.
+            try { _batteryTimer?.Change(TimeSpan.FromSeconds(2), BatteryPoll); } catch (ObjectDisposedException) { }
             // Seal the TCS so a late transfer goes to the "unexpected" path (cancel + release) in OnObjectEvent.
             // If it completed but we never took the item (timeout / error race), hand it back to the camera here.
             if (!tcs.TrySetCanceled() && tcs.Task.IsCompletedSuccessfully && !consumed && item == IntPtr.Zero)

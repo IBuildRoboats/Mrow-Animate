@@ -2,9 +2,35 @@
 
 .cam-model {
   max-width: 140px;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.cam-batt {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+  margin-left: -2px;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.cam-batt-sep {
+  margin-right: 1px;
+}
+.cam-batt-icon {
+  display: block;
+}
+.cam-batt.low {
+  color: var(--warn);
+}
+.cam-batt.critical {
+  color: var(--danger);
+}
+.cam-batt.low .cam-batt-sep,
+.cam-batt.critical .cam-batt-sep {
+  color: var(--text-3);
 }
 .cam-empty {
   padding: 10px 0 4px;
@@ -274,6 +300,12 @@ button.cam-tile-sub:hover {
   white-space: nowrap;
 }
 .cam-more-select {
+  flex: 1;
+  min-width: 0;
+  height: 22px;
+  font-size: var(--fs-sm);
+}
+.cam-shutoff {
   flex: 1;
   min-width: 0;
   height: 22px;

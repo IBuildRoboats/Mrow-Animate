@@ -63,6 +63,13 @@ internal sealed class GpSession : ICameraSession
     private bool _capturing;
     private readonly SemaphoreSlim _captureLock = new(1, 1);
 
+    // Battery (gphoto2 thread): "batterylevel" is re-read on its own every minute and shortly after each capture.
+    private const int BatteryPollMs = 60_000;
+    private const int BatteryAfterCaptureMs = 2_000;
+    private bool _batteryPoll;
+    private long _nextBatteryAt;
+    private string? _batterySent;
+
     public CameraInfo Info { get; }
     public string Port => Info.Port;
 
@@ -107,6 +114,8 @@ internal sealed class GpSession : ICameraSession
             FocusPoint = _widgets.ContainsKey("eoszoomposition") && _widgets.ContainsKey("autofocusdrive"),
         };
         foreach (var p in BuildAll()) _lastProps[p.Prop.Id] = p.Prop;
+        _batteryPoll = _widgets.ContainsKey("batterylevel");
+        _nextBatteryAt = Environment.TickCount64 + BatteryPollMs;
         var model = _widgets.TryGetValue("cameramodel", out var cm) && cm.Value.Length > 0 ? cm.Value : Info.Name;
         Log.Info($"gphoto2: session open on {Info.Name} ({model}) at {Info.Port}; {_widgets.Count} config widgets, {_lastProps.Count} properties");
     }
@@ -187,6 +196,7 @@ internal sealed class GpSession : ICameraSession
     {
         if (_dead || _cam == IntPtr.Zero || _capturing) return 200;
         var now = Environment.TickCount64;
+        if (_batteryPoll && now >= _nextBatteryAt) PollBattery(now);
         if (_lv)
         {
             if (_sink.WantsFrame)
@@ -279,6 +289,42 @@ internal sealed class GpSession : ICameraSession
         {
             Log.Warn($"gphoto2: re-reading config failed: {ex.Message}");
         }
+    }
+
+    /// <summary>
+    /// Re-reads just the battery widget (gphoto2 thread; one PTP round trip at most) and pushes it when the value
+    /// differs from what the client last got. Never reads the whole tree, so live view barely notices.
+    /// </summary>
+    private void PollBattery(long now)
+    {
+        _nextBatteryAt = now + BatteryPollMs;
+        var def = Array.Find(GpTables.Known, d => d.Id == PropIds.BatteryLevel);
+        if (def == null) return;
+        var rc = Gp.gp_camera_get_single_config(_cam, "batterylevel", out var w, Ctx);
+        if (rc < Gp.GP_OK)
+        {
+            NoteResult(rc);
+            if (rc is Gp.GP_ERROR_NOT_SUPPORTED or Gp.GP_ERROR_BAD_PARAMETERS) _batteryPoll = false;
+            return;
+        }
+        Widget? info;
+        try
+        {
+            var section = _widgets.TryGetValue("batterylevel", out var old) ? old.Section : "";
+            info = ReadWidget(w, section);
+        }
+        finally
+        {
+            Gp.gp_widget_free(w);
+        }
+        NoteResult(rc);
+        if (info == null) return;
+        _widgets[info.Name] = info;
+        var prop = Build(info, def.Id, def.Label, def.Group, def.Map, def.ReadOnly).Prop;
+        _lastProps[prop.Id] = prop;
+        if (prop.Value == _batterySent) return;
+        _batterySent = prop.Value;
+        _sink.PropertyChanged(prop);
     }
 
     private static bool Same(CameraProperty a, CameraProperty b) =>
@@ -541,6 +587,7 @@ internal sealed class GpSession : ICameraSession
             ReadTree();
             var list = BuildAll();
             foreach (var b in list) _lastProps[b.Prop.Id] = b.Prop;
+            if (_lastProps.TryGetValue(PropIds.BatteryLevel, out var battery)) _batterySent = battery.Value;
             return list.Select(b => b.Prop).ToList();
         });
     }
@@ -824,6 +871,8 @@ internal sealed class GpSession : ICameraSession
                 finally
                 {
                     _capturing = false;
+                    // A shot is the biggest battery drain: look again once the camera has settled.
+                    _nextBatteryAt = Math.Min(_nextBatteryAt, Environment.TickCount64 + BatteryAfterCaptureMs);
                 }
             }).ConfigureAwait(false);
             var shotMs = sw.ElapsedMilliseconds;

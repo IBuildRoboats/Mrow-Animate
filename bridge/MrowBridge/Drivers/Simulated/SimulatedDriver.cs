@@ -56,11 +56,23 @@ internal sealed class SimulatedSession : ICameraSession
     private Task? _lvTask;
     private int _shots = 999;
 
+    // Battery: starts at MROW_SIM_BATTERY ("0".."100" or "AC", default 87 %) and drains about 1 % every two minutes
+    // plus a little per shot. Re-read every minute and after each capture, like the real drivers.
+    private const double BatteryDrainPerMinute = 0.5;
+    private const double BatteryDrainPerShot = 0.05;
+    private readonly bool _batteryAc;
+    private readonly double _batteryStart = 87;
+    private int _batteryShots;
+    private readonly Timer _batteryTimer;
+
     public CameraInfo Info { get; } = SimulatedDriver.Info;
 
     public SimulatedSession(ISessionSink sink)
     {
         _sink = sink;
+        var envBattery = Environment.GetEnvironmentVariable("MROW_SIM_BATTERY")?.Trim();
+        if (string.Equals(envBattery, "AC", StringComparison.OrdinalIgnoreCase)) _batteryAc = true;
+        else if (double.TryParse(envBattery, NumberStyles.Float, CultureInfo.InvariantCulture, out var b)) _batteryStart = Math.Clamp(b, 0, 100);
         Add(PropIds.Iso, "ISO", PropertyGroups.Exposure, "100", ExposureTables.Range(ExposureTables.Iso, "100", "12800"));
         Add(PropIds.Aperture, "Aperture", PropertyGroups.Exposure, "8", ExposureTables.Range(ExposureTables.Aperture, "2.8", "22"));
         Add(PropIds.Shutter, "Shutter speed", PropertyGroups.Exposure, "1/4", ExposureTables.Range(ExposureTables.Shutter, "2\"", "1/4000"));
@@ -85,8 +97,32 @@ internal sealed class SimulatedSession : ICameraSession
         Add(PropIds.DriveMode, "Drive mode", PropertyGroups.Drive, "Single shooting",
             Opts("Single shooting", "High-speed continuous", "Low-speed continuous", "Self-timer: 10 sec", "Self-timer: 2 sec"));
         Add(PropIds.AeMode, "Shooting mode", PropertyGroups.Other, "M", [], readOnly: true);
-        Add(PropIds.BatteryLevel, "Battery", PropertyGroups.Other, "100%", [], readOnly: true);
+        Add(PropIds.BatteryLevel, "Battery", PropertyGroups.Other, BatteryValue(), [], readOnly: true);
         Add(PropIds.AvailableShots, "Shots left", PropertyGroups.Other, _shots.ToString(CultureInfo.InvariantCulture), [], readOnly: true);
+        _batteryTimer = new Timer(_ => RefreshBattery(), null, TimeSpan.FromMinutes(1), TimeSpan.FromMinutes(1));
+    }
+
+    private string BatteryValue()
+    {
+        if (_batteryAc) return "AC";
+        var used = _clock.Elapsed.TotalMinutes * BatteryDrainPerMinute + _batteryShots * BatteryDrainPerShot;
+        var pct = (int)Math.Round(Math.Clamp(_batteryStart - used, 0, 100));
+        return pct.ToString(CultureInfo.InvariantCulture) + "%";
+    }
+
+    /// <summary>Re-reads the simulated battery and reports it when the shown percentage changed.</summary>
+    private void RefreshBattery()
+    {
+        CameraProperty changed;
+        lock (_gate)
+        {
+            var p = _props[PropIds.BatteryLevel];
+            var v = BatteryValue();
+            if (p.Value == v) return;
+            p.Value = v;
+            changed = p.Clone();
+        }
+        _sink.PropertyChanged(changed);
     }
 
     private static List<PropertyOption> Opts(params string[] values) => values.Select(v => new PropertyOption(v, v)).ToList();
@@ -335,11 +371,13 @@ internal sealed class SimulatedSession : ICameraSession
         lock (_gate)
         {
             _shots = Math.Max(0, _shots - 1);
+            _batteryShots++;
             _props[PropIds.AvailableShots].Value = _shots.ToString(CultureInfo.InvariantCulture);
             shots = _props[PropIds.AvailableShots].Clone();
             settings[PropIds.AvailableShots] = shots.Value;
         }
         _sink.PropertyChanged(shots);
+        RefreshBattery();
 
         return new CaptureResult
         {
@@ -354,6 +392,7 @@ internal sealed class SimulatedSession : ICameraSession
 
     public async ValueTask DisposeAsync()
     {
+        await _batteryTimer.DisposeAsync().ConfigureAwait(false);
         await StopLiveViewAsync().ConfigureAwait(false);
     }
 }

@@ -2,12 +2,13 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { PROP, type CameraProperty, type PropertyGroup } from '@shared/camera'
 import { PRESET_COLORS, type CameraPreset } from '@shared/project'
-import { Panel, Row, Select, cx } from '@/ui/primitives'
+import { NumberStepper, Panel, Row, Select, cx } from '@/ui/primitives'
 import { useCameraStore } from '@/state/cameraStore'
+import { LIVE_VIEW_SHUTOFF_MAX, usePrefsStore } from '@/state/prefsStore'
 import { useProject } from '@/state/selectors'
 import { mutate } from '@/state/projectStore'
 import { cameraActions } from '@/camera/manager'
-import { findProp, isKelvinWb, optionLabel, singleFormatOptions, stepOption } from '@/camera/propUtils'
+import { findProp, isKelvinWb, optionLabel, parseBattery, singleFormatOptions, stepOption } from '@/camera/propUtils'
 import {
   applyPreset,
   createPreset,
@@ -28,7 +29,8 @@ const FRONT_IDS = new Set<string>([
   PROP.whiteBalance,
   PROP.colorTemp,
   PROP.quality,
-  PROP.driveMode
+  PROP.driveMode,
+  PROP.batteryLevel // shown in the panel header, not under "More settings"
 ])
 const GROUPS: { id: PropertyGroup; label: string }[] = [
   { id: 'exposure', label: 'Exposure' },
@@ -57,7 +59,16 @@ export function CameraPanel(): ReactNode {
     <Panel
       title="Camera"
       collapsible
-      right={connected ? <span className="cam-model" title={`${connected.name} · ${connected.port}`}>{connected.name}</span> : <span className="dim">—</span>}
+      right={
+        connected ? (
+          <>
+            <span className="cam-model" title={`${connected.name} · ${connected.port}`}>{connected.name}</span>
+            <BatteryBadge prop={p(PROP.batteryLevel)} />
+          </>
+        ) : (
+          <span className="dim">—</span>
+        )
+      }
     >
       <PresetRow />
       {!connected ? (
@@ -91,6 +102,31 @@ export function CameraPanel(): ReactNode {
 function cycleWb(wb: CameraProperty): void {
   const v = stepOption(wb, 1) ?? wb.options[0]?.value
   if (v) setProp(wb.id, v)
+}
+
+/** Battery level next to the camera name: icon filled to the level, amber at <= 25 %, red at <= 10 %, "AC" on mains. */
+function BatteryBadge(props: { prop?: CameraProperty }): ReactNode {
+  const b = parseBattery(props.prop?.value)
+  if (!b) return null
+  const fill = b.ac ? 0 : Math.max(b.level ?? 0, 4) / 100
+  const title = b.ac
+    ? 'Camera battery: on AC power'
+    : `Camera battery: ${b.text}${b.status === 'critical' ? ' — charge or swap it soon' : b.status === 'low' ? ' — getting low' : ''}`
+  return (
+    <span className={cx('cam-batt', b.status !== 'ok' && b.status)} title={title}>
+      <span className="cam-batt-sep">·</span>
+      <svg className="cam-batt-icon" width="17" height="9" viewBox="0 0 17 9" aria-hidden="true">
+        <rect x="0.5" y="0.5" width="14" height="8" rx="1.5" fill="none" stroke="currentColor" />
+        <rect x="15" y="2.5" width="1.5" height="4" rx="0.5" fill="currentColor" />
+        {b.ac ? (
+          <path d="M8.2 1.6 5 4.9h2.3L6.6 7.4l3.3-3.4H7.7z" fill="currentColor" />
+        ) : (
+          <rect x="2" y="2" width={11 * fill} height="5" rx="0.5" fill="currentColor" />
+        )}
+      </svg>
+      <span className="cam-batt-text">{b.text}</span>
+    </span>
+  )
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -263,9 +299,9 @@ function MoreSettings(props: { props: CameraProperty[] }): ReactNode {
       (g) => g.items.length
     )
   }, [props.props])
-  if (!groups.length) return <div className="cam-empty">No other settings</div>
   return (
     <div className="cam-more">
+      {!groups.length && <div className="cam-empty">No other camera settings</div>}
       {groups.map((g) => (
         <div key={g.id} className="cam-more-group">
           <div className="cam-more-title">{g.label}</div>
@@ -282,6 +318,29 @@ function MoreSettings(props: { props: CameraProperty[] }): ReactNode {
           ))}
         </div>
       ))}
+      <AppCameraPrefs />
+    </div>
+  )
+}
+
+/** App-side camera preferences (saved for this computer, not in the project or on the camera). */
+function AppCameraPrefs(): ReactNode {
+  const shutoff = usePrefsStore((s) => s.liveViewShutoffSec)
+  return (
+    <div className="cam-more-group">
+      <div className="cam-more-title">Live view</div>
+      <Row label={<span title="Live view shutoff">Live view shutoff</span>} className="cam-more-row">
+        <NumberStepper
+          className="cam-shutoff"
+          value={shutoff}
+          min={0}
+          max={LIVE_VIEW_SHUTOFF_MAX}
+          step={10}
+          suffix={shutoff === 0 ? 's · never' : 's'}
+          title="Turn live view off after this many seconds without using the app, to save the camera's battery and sensor. It comes back when you move the mouse or press a key. 0 = never."
+          onChange={(v) => usePrefsStore.getState().set({ liveViewShutoffSec: v })}
+        />
+      </Row>
     </div>
   )
 }

@@ -353,6 +353,44 @@ export const cameraActions = {
     }
   },
 
+  /** Stops live view, keeping the camera connected (inactivity shutoff). Resolves true if it was stopped. */
+  async stopLiveView(): Promise<boolean> {
+    const d = current
+    if (!d || !store().liveView) return false
+    const gen = generation
+    try {
+      await d.stopLiveView()
+    } catch (e) {
+      if (gen === generation) fail('Stop live view', e)
+      return false
+    }
+    if (gen !== generation) return false
+    liveFrames.clear()
+    store().set({ liveView: false })
+    return true
+  },
+
+  /** Starts live view on the connected camera. Resolves true if it is running. */
+  async startLiveView(): Promise<boolean> {
+    const d = current
+    const s = store()
+    if (!d || !s.connected?.caps.liveView) return false
+    if (s.liveView) return true
+    const gen = generation
+    try {
+      await d.startLiveView()
+    } catch (e) {
+      if (gen === generation) fail('Live view', e)
+      return false
+    }
+    if (gen !== generation) return false
+    store().set({ liveView: true })
+    // Cameras drop their live view zoom when live view stops: put it back.
+    const { lvZoom, lvZoomCenter, connected } = store()
+    if (lvZoom > 1 && connected?.caps.liveViewZoom.includes(lvZoom)) d.setLiveViewZoom(lvZoom, lvZoomCenter).catch(() => {})
+    return true
+  },
+
   async setProperty(id: string, value: string): Promise<void> {
     const d = current
     if (!d) return
