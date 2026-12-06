@@ -607,3 +607,34 @@ describe('shot end (+ on the shot bar)', () => {
     expect(getProject().session.activeTrackId).toBe(getProject().shots[1].tracks[0].id)
   })
 })
+
+describe('audio tracks', () => {
+  it('new projects start with one Music track; add / rename / volume / delete', async () => {
+    const { addAudioLane, deleteAudioLane, renameAudioLane, setAudioLaneGain, previewAudioLaneGain } = await import('@/audio/audioOps')
+    useProjectStore.getState().load('/tmp/y', newProject('Audio'))
+    expect(getProject().audioLanes.map((l) => l.name)).toEqual(['Music'])
+    addAudioLane()
+    addAudioLane()
+    expect(getProject().audioLanes.map((l) => l.name)).toEqual(['Music', 'Audio 2', 'Audio 3'])
+    const [music, a2] = getProject().audioLanes
+    renameAudioLane(a2.id, ' Dialogue ')
+    expect(getProject().audioLanes[1].name).toBe('Dialogue')
+    // Dragging the dial: live previews are not undo steps; the result is one.
+    const before = useProjectStore.getState().past.length
+    previewAudioLaneGain(music.id, 1.5)
+    previewAudioLaneGain(music.id, 1.7)
+    previewAudioLaneGain(music.id, 1)
+    setAudioLaneGain(music.id, 1.7)
+    expect(useProjectStore.getState().past.length).toBe(before + 1)
+    expect(getProject().audioLanes[0].gain).toBe(1.7)
+    setAudioLaneGain(music.id, 9)
+    expect(getProject().audioLanes[0].gain).toBe(2)
+    undo()
+    undo()
+    expect(getProject().audioLanes[0].gain).toBe(1)
+    expect(deleteAudioLane(a2.id, () => true)).toBe(true)
+    expect(getProject().audioLanes.map((l) => l.name)).toEqual(['Music', 'Audio 3'])
+    deleteAudioLane(getProject().audioLanes[1].id, () => true)
+    expect(deleteAudioLane(music.id, () => true)).toBe(false) // the last one stays
+  })
+})

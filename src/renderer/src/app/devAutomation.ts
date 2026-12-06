@@ -94,6 +94,8 @@ type Step =
   | { viewerTiming: { frames: number; finish?: boolean; label?: string } }
   /** Real mouse drag in window coords (CSS px). */
   | { mouseDrag: { from: { x: number; y: number }; to: { x: number; y: number }; steps?: number } }
+  /** Real mouse drag from the centre of the first element matching `sel` by (dx, dy) CSS px. */
+  | { mouseDragSel: { sel: string; dx: number; dy: number; steps?: number } }
   /** Log the editor's panel sizes (prefs + rendered). */
   | { logPanels: true }
   | { quit: true }
@@ -238,6 +240,11 @@ export async function runDevScript(): Promise<void> {
         log(`MARKERS ${JSON.stringify(p.markers.map((m) => ({ label: m.label, frame: Math.round(m.time * p.fps), time: m.time })))} undo=${JSON.stringify(useProjectStore.getState().past.slice(-4).map((x) => x.label))}`)
       } else if ('mouseDrag' in s) {
         await window.mrow.dev!.mouseDrag(s.mouseDrag.from, s.mouseDrag.to, s.mouseDrag.steps)
+      } else if ('mouseDragSel' in s) {
+        const b = document.querySelector(s.mouseDragSel.sel)?.getBoundingClientRect()
+        if (!b) throw new Error('mouseDragSel: not found ' + s.mouseDragSel.sel)
+        const from = { x: Math.round(b.left + b.width / 2), y: Math.round(b.top + b.height / 2) }
+        await window.mrow.dev!.mouseDrag(from, { x: from.x + s.mouseDragSel.dx, y: from.y + s.mouseDragSel.dy }, s.mouseDragSel.steps)
       } else if ('logPanels' in s) {
         const pr = usePrefsStore.getState()
         const r = (sel: string): string => {

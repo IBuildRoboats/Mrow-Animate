@@ -71,7 +71,7 @@ export async function runAudioStep(s: AudioDevStep, log: (m: string) => void): P
   } else if ('log' in s) {
     const p = getProject()
     log(`AUDIO assets=${JSON.stringify(Object.values(p.audioAssets).map((a) => ({ name: a.name, file: a.file, d: +a.duration.toFixed(4), ch: a.channels })))}`)
-    log(`AUDIO lanes=${JSON.stringify(p.audioLanes.map((l) => ({ name: l.name, muted: l.muted })))}`)
+    log(`AUDIO lanes=${JSON.stringify(p.audioLanes.map((l) => ({ name: l.name, muted: l.muted, gain: l.gain })))}`)
     log(`AUDIO clips=${JSON.stringify(p.audioClips.map((c) => ({ lane: p.audioLanes.findIndex((l) => l.id === c.laneId), file: c.file, start: +c.start.toFixed(4), startFrame: +(c.start * p.fps).toFixed(3), d: +c.duration.toFixed(4) })))}`)
   }
 }

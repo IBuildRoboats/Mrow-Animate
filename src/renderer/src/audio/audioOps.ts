@@ -3,7 +3,7 @@ import type { Draft } from 'immer'
 import type { AudioAsset, AudioClip, Id, Project } from '@shared/project'
 import { chooseLane } from '@shared/audio'
 import { newId } from '@shared/factory'
-import { getProject, mutate } from '@/state/projectStore'
+import { getProject, mutate, mutateSession } from '@/state/projectStore'
 
 /** Asset a clip plays: by id, else (older clips) by file. */
 export function clipAsset(p: Pick<Project, 'audioAssets'>, c: AudioClip): AudioAsset | undefined {
@@ -74,12 +74,75 @@ export function placeAudioClips(items: ClipPlacement[], laneId: Id): Id[] {
   return ids
 }
 
+/** Adds an audio lane ("Audio N") at the bottom. Returns its id. */
 function addLane(d: Draft<Project>): Id {
   const id = newId()
   let n = d.audioLanes.length + 1
   while (d.audioLanes.some((l) => l.name === `Audio ${n}`)) n++
   d.audioLanes.push({ id, name: `Audio ${n}`, gain: 1, muted: false })
   return id
+}
+
+// ---------------------------------------------------------------- audio lanes
+
+/** Max lane volume (2 = 200%, about +6 dB). */
+export const MAX_LANE_GAIN = 2
+
+/** Adds an audio lane ("Audio N") at the bottom. Returns its id. */
+export function addAudioLane(): Id {
+  let id = ''
+  mutate('Add audio track', (d) => {
+    id = addLane(d)
+  })
+  return id
+}
+
+export function renameAudioLane(laneId: Id, name: string): void {
+  const n = name.trim()
+  const lane = getProject().audioLanes.find((l) => l.id === laneId)
+  if (!n || !lane || lane.name === n) return
+  mutate('Rename audio track', (d) => {
+    const l = d.audioLanes.find((x) => x.id === laneId)
+    if (l) l.name = n
+  })
+}
+
+/** Deletes an audio lane and its clips (the imported files stay in the library). Keeps at least one lane. */
+export function deleteAudioLane(laneId: Id, confirm: (msg: string) => boolean = (m) => window.confirm(m)): boolean {
+  const p = getProject()
+  const lane = p.audioLanes.find((l) => l.id === laneId)
+  if (!lane || p.audioLanes.length <= 1) return false
+  const n = p.audioClips.filter((c) => c.laneId === laneId).length
+  if (n > 0 && !confirm(`Delete "${lane.name}" and its ${n} clip${n === 1 ? '' : 's'}?
+The audio files stay in the library.`))
+    return false
+  mutate(`Delete ${lane.name}`, (d) => {
+    d.audioLanes = d.audioLanes.filter((l) => l.id !== laneId)
+    d.audioClips = d.audioClips.filter((c) => c.laneId !== laneId)
+  })
+  return true
+}
+
+const clampGain = (g: number): number => Math.round(Math.min(MAX_LANE_GAIN, Math.max(0, g)) * 100) / 100
+
+/** Sets a lane's volume (0–2, 1 = 100%) as one undo step. */
+export function setAudioLaneGain(laneId: Id, gain: number): void {
+  const g = clampGain(gain)
+  const lane = getProject().audioLanes.find((l) => l.id === laneId)
+  if (!lane || lane.gain === g) return
+  mutate(`Volume ${lane.name} ${Math.round(g * 100)}%`, (d) => {
+    const l = d.audioLanes.find((x) => x.id === laneId)
+    if (l) l.gain = g
+  })
+}
+
+/** Live volume while dragging the dial (heard during playback; not an undo step: see setAudioLaneGain). */
+export function previewAudioLaneGain(laneId: Id, gain: number): void {
+  const g = clampGain(gain)
+  mutateSession((d) => {
+    const l = d.audioLanes.find((x) => x.id === laneId)
+    if (l) l.gain = g
+  })
 }
 
 export function removeAudioClips(ids: Id[]): void {

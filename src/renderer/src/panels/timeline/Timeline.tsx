@@ -7,7 +7,7 @@
  */
 import { beginTrackDrag, endTrackDrag } from '@/panels/viewer/trackDrop'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import type { Id, Marker, Project, Shot, StoryboardPin } from '@shared/project'
+import type { AudioLane as AudioLaneModel, Id, Marker, Project, Shot, StoryboardPin } from '@shared/project'
 import { MARKER_COLORS, shotLength, shotStarts } from '@shared/project'
 import { Button, Slider, Toggle, cx } from '@/ui/primitives'
 import { useHotkey } from '@/app/hotkeys'
@@ -44,6 +44,8 @@ import { IconEye, IconEyeOff, IconLock, IconPointer, IconRazor, IconSlip, IconUn
 import { VideoLane, type LaneHandlers, type LiveSlot, type OnionKind } from './VideoLane'
 import { Ruler, type MarkerDrag } from './Ruler'
 import { ShotsStrip } from './ShotsStrip'
+import { VolumeDial } from './VolumeDial'
+import { addAudioLane, deleteAudioLane, renameAudioLane, setAudioLaneGain } from '@/audio/audioOps'
 import { StoryboardLane, AudioLaneBody } from './StoryboardLane'
 import { DropMarker, MarkerLines, PlayheadLayer } from './Overlays'
 import {
@@ -567,6 +569,28 @@ export function Timeline(): ReactNode {
   )
 
   // ------------------------------------------------------------ other menus
+  const onAudioLaneMenu = useCallback(
+    (lane: AudioLaneModel, e: React.MouseEvent) =>
+      openMenu(e, [
+        { heading: lane.name },
+        { label: 'Add audio track', onSelect: () => addAudioLane() },
+        {
+          label: 'Rename…',
+          onSelect: () =>
+            ask({ x: e.clientX, y: e.clientY, label: 'Audio track name', value: lane.name, onSubmit: (v) => renameAudioLane(lane.id, v) })
+        },
+        { label: `Volume 100%`, disabled: lane.gain === 1, onSelect: () => setAudioLaneGain(lane.id, 1) },
+        { separator: true },
+        {
+          label: 'Delete audio track…',
+          danger: true,
+          disabled: audioLanes.length <= 1,
+          onSelect: () => deleteAudioLane(lane.id)
+        }
+      ]),
+    [openMenu, ask, audioLanes.length]
+  )
+
   const onShotMenu = useCallback(
     (shot: Shot, e: React.MouseEvent) =>
       openMenu(e, [
@@ -939,9 +963,12 @@ export function Timeline(): ReactNode {
 
             {audioLanes.map((al, i) => (
               <div className="tl-row" key={al.id} style={{ height: AUDIO_LANE_H }}>
-                <div className="tl-rowhead tl-ahead">
+                <div className="tl-rowhead tl-ahead" onContextMenu={(e) => onAudioLaneMenu(al, e)}>
                   <span className="tl-badge audio">A{i + 1}</span>
-                  <span className="tl-vname">{al.name}</span>
+                  <span className="tl-vname" title={al.name}>
+                    {al.name}
+                  </span>
+                  <VolumeDial lane={al} />
                   <button
                     className={cx('tl-flag tl-mute', al.muted && 'on')}
                     title={al.muted ? 'Unmute' : 'Mute'}

@@ -29,6 +29,8 @@ interface Running {
   latency: number
   sources: AudioBufferSourceNode[]
   gains: GainNode[]
+  /** Gain node of each playing lane (volume changes are applied live, without rescheduling). */
+  laneGain: Map<string, GainNode>
   /** Files not decoded yet when scheduling (reschedule once they are). */
   missing: string[]
 }
@@ -59,7 +61,7 @@ function schedule(p: Project, clock: PlaybackClock): void {
   const latency = Math.min(0.25, (ctx.outputLatency || 0) + (ctx.baseLatency || 0))
   const ctxT0 = ctx.currentTime + LEAD
   const sec0 = clock.sec + LEAD + latency
-  const r: Running = { epoch: clock.epoch, lanes: p.audioLanes, clips: p.audioClips, ctxT0, sec0, latency, sources: [], gains: [], missing: [] }
+  const r: Running = { epoch: clock.epoch, lanes: p.audioLanes, clips: p.audioClips, ctxT0, sec0, latency, sources: [], gains: [], laneGain: new Map(), missing: [] }
   for (const lane of p.audioLanes) {
     if (lane.muted || lane.gain <= 0) continue
     const clips = p.audioClips.filter((c) => c.laneId === lane.id && c.start + c.duration > sec0 && c.start < clock.rangeEnd)
@@ -68,6 +70,7 @@ function schedule(p: Project, clock: PlaybackClock): void {
     gain.gain.value = lane.gain
     gain.connect(ctx.destination)
     r.gains.push(gain)
+    r.laneGain.set(lane.id, gain)
     for (const c of clips) {
       const buf = readyBuffer(c.file)
       if (!buf) {
@@ -97,6 +100,12 @@ function loop(): void {
     return
   }
   const r = running
+  // Only lane volumes changed (the dial): set them on the running gain nodes, no rescheduling.
+  if (r && r.lanes !== p.audioLanes && r.epoch === clock.epoch && r.clips === p.audioClips && onlyGainsChanged(r.lanes, p.audioLanes)) {
+    const t = audioContext().currentTime
+    for (const l of p.audioLanes) r.laneGain.get(l.id)?.gain.setTargetAtTime(l.gain, t, 0.015)
+    r.lanes = p.audioLanes
+  }
   let resync = !r || r.epoch !== clock.epoch || r.lanes !== p.audioLanes || r.clips !== p.audioClips
   if (!resync && r) {
     if (r.missing.some((f) => readyBuffer(f))) resync = true
@@ -107,6 +116,11 @@ function loop(): void {
   }
   if (resync) schedule(p, clock)
   raf = requestAnimationFrame(loop)
+}
+
+/** Same lanes (order, mute, silent or not); only volumes differ. */
+function onlyGainsChanged(a: AudioLane[], b: AudioLane[]): boolean {
+  return a.length === b.length && a.every((l, i) => l.id === b[i].id && l.muted === b[i].muted && l.gain > 0 === b[i].gain > 0)
 }
 
 function start(): void {

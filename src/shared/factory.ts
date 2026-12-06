@@ -63,10 +63,8 @@ export function newProject(name: string): Project {
     assets: {},
     presets: [{ id: presetId, name: 'Default', color: PRESET_COLORS[0], settings: {} }],
     audioAssets: {},
-    audioLanes: [
-      { id: newId(), name: 'Dialogue', gain: 1, muted: false },
-      { id: newId(), name: 'Music', gain: 1, muted: false }
-    ],
+    // New projects start with one audio lane; right-click an audio lane to add more.
+    audioLanes: [{ id: newId(), name: 'Music', gain: 1, muted: false }],
     audioClips: [],
     markers: [],
     storyboard: [],
@@ -97,7 +95,7 @@ export function migrateProject(raw: unknown): Project {
   if (!merged.shots?.length) merged.shots = base.shots
   // Projects from before the audio library have no audioAssets.
   if (!merged.audioAssets || typeof merged.audioAssets !== 'object') merged.audioAssets = {}
-  if (!Array.isArray(merged.audioLanes)) merged.audioLanes = base.audioLanes
+  if (!Array.isArray(merged.audioLanes) || !merged.audioLanes.length) merged.audioLanes = base.audioLanes
   if (!Array.isArray(merged.audioClips)) merged.audioClips = []
   // v1 projects stored one split per shot (splitLines + regions): it becomes the split of every frame.
   merged.shots = merged.shots.map((s) => {
