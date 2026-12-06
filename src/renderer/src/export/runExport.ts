@@ -127,6 +127,8 @@ export async function runExport(
   onProgress: (pr: ExportProgress) => void,
   signal: AbortSignal
 ): Promise<string[]> {
+  // A window from before export existed has an old preload (window.mrow without `export`).
+  if (!window.mrow.export) throw new Error('The app needs a restart to finish updating: close it and run it again.')
   const steps = buildPlan(p, opt.range)
   const total = planLength(steps)
   if (!total) throw new Error('Nothing to export')
