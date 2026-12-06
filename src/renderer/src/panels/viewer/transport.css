@@ -1,14 +1,25 @@
 .tb {
   flex: none;
   min-height: 40px;
-  display: flex;
-  flex-wrap: wrap;
+  /* Three columns: the timecode sits exactly in the middle (= centred under the video). */
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
   align-items: center;
-  gap: 6px 12px;
+  gap: 12px;
   padding: 4px 10px;
   background: var(--panel);
   border-top: 1px solid var(--border);
   min-width: 0;
+}
+.tb-side {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  min-width: 0;
+}
+.tb-right {
+  justify-content: flex-end;
 }
 .tb-group {
   display: flex;
@@ -47,9 +58,6 @@
 }
 .tb-x {
   color: var(--text-3);
-}
-.tb-spacer {
-  flex: 1;
 }
 .tb .ui-select {
   height: 24px;
