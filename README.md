@@ -103,6 +103,12 @@ multiply on the GPU, so playback costs nothing extra.
   to exactly the video's length. A single-shot export uses the audio under that shot. Image sequences have no
   sound; the per-track export writes the mix as `Audio.wav` next to the sequences.
 
+## Layout
+
+Drag the edge between the library and the viewer, between the viewer and the camera column, or the top edge
+of the timeline to resize those panels (double-click an edge to reset it). Sizes are remembered across
+restarts. The viewer always keeps a usable minimum size; in a small window the side panels shrink to fit.
+
 ## Timeline and splits
 
 - Clicking or scrubbing the timeline shows the frame under the playhead. Where the track you're working on

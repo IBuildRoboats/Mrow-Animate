@@ -9,9 +9,26 @@ export interface Prefs {
   liveViewShutoffSec: number
   /** Library: show frames that are neither on the timeline nor pinned on the storyboard. */
   showUnusedFrames: boolean
+  /** Editor panel sizes in px (dragged on their edges): library width, camera column width, timeline height. */
+  panelLeft: number
+  panelRight: number
+  panelBottom: number
 }
 
-export const DEFAULT_PREFS: Prefs = { liveViewShutoffSec: 180, showUnusedFrames: true }
+/** Allowed panel sizes (px); the editor also keeps the viewer at a usable size when the window is small. */
+export const PANEL_LIMITS = {
+  panelLeft: { min: 180, max: 700 },
+  panelRight: { min: 240, max: 700 },
+  panelBottom: { min: 120, max: 1200 }
+} as const
+
+export const DEFAULT_PREFS: Prefs = {
+  liveViewShutoffSec: 180,
+  showUnusedFrames: true,
+  panelLeft: 260,
+  panelRight: 300,
+  panelBottom: 290
+}
 export const LIVE_VIEW_SHUTOFF_MAX = 3600
 
 const KEY = 'mrow.prefs'
@@ -25,8 +42,17 @@ export function sanitizePrefs(raw: unknown): Prefs {
       typeof sec === 'number' && Number.isFinite(sec)
         ? Math.min(LIVE_VIEW_SHUTOFF_MAX, Math.max(0, Math.round(sec)))
         : DEFAULT_PREFS.liveViewShutoffSec,
-    showUnusedFrames: typeof o.showUnusedFrames === 'boolean' ? o.showUnusedFrames : DEFAULT_PREFS.showUnusedFrames
+    showUnusedFrames: typeof o.showUnusedFrames === 'boolean' ? o.showUnusedFrames : DEFAULT_PREFS.showUnusedFrames,
+    panelLeft: panelSize(o, 'panelLeft'),
+    panelRight: panelSize(o, 'panelRight'),
+    panelBottom: panelSize(o, 'panelBottom')
   }
+}
+
+function panelSize(o: Record<string, unknown>, key: keyof typeof PANEL_LIMITS): number {
+  const v = o[key]
+  const { min, max } = PANEL_LIMITS[key]
+  return typeof v === 'number' && Number.isFinite(v) ? Math.min(max, Math.max(min, Math.round(v))) : DEFAULT_PREFS[key]
 }
 
 function load(): Prefs {
@@ -53,8 +79,8 @@ interface PrefsState extends Prefs {
 export const usePrefsStore = create<PrefsState>((set, get) => ({
   ...load(),
   set: (patch) => {
-    const cur = get()
-    const next = sanitizePrefs({ liveViewShutoffSec: cur.liveViewShutoffSec, showUnusedFrames: cur.showUnusedFrames, ...patch })
+    const { set: _set, ...cur } = get()
+    const next = sanitizePrefs({ ...cur, ...patch })
     set(next)
     save(next)
   }

@@ -56,6 +56,7 @@ const api: MrowApi = {
         script: process.env['MROW_DEV_SCRIPT'],
         createProject: (parentDir, name) => ipcRenderer.invoke('dev:createProject', parentDir, name),
         screenshot: (path) => ipcRenderer.invoke('dev:screenshot', path),
+        mouseDrag: (from, to, steps) => ipcRenderer.invoke('dev:mouseDrag', from, to, steps),
         log: (msg) => ipcRenderer.send('dev:log', msg),
         quit: () => ipcRenderer.send('dev:quit')
       }

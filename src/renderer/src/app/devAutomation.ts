@@ -92,6 +92,10 @@ type Step =
    * one warm-up lap) and logs mean / median / p95 of the engine render (with gl.finish() when `finish`).
    */
   | { viewerTiming: { frames: number; finish?: boolean; label?: string } }
+  /** Real mouse drag in window coords (CSS px). */
+  | { mouseDrag: { from: { x: number; y: number }; to: { x: number; y: number }; steps?: number } }
+  /** Log the editor's panel sizes (prefs + rendered). */
+  | { logPanels: true }
   | { quit: true }
 
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms))
@@ -232,6 +236,17 @@ export async function runDevScript(): Promise<void> {
       } else if ('logMarkers' in s) {
         const p = getProject()
         log(`MARKERS ${JSON.stringify(p.markers.map((m) => ({ label: m.label, frame: Math.round(m.time * p.fps), time: m.time })))} undo=${JSON.stringify(useProjectStore.getState().past.slice(-4).map((x) => x.label))}`)
+      } else if ('mouseDrag' in s) {
+        await window.mrow.dev!.mouseDrag(s.mouseDrag.from, s.mouseDrag.to, s.mouseDrag.steps)
+      } else if ('logPanels' in s) {
+        const pr = usePrefsStore.getState()
+        const r = (sel: string): string => {
+          const b = document.querySelector(sel)?.getBoundingClientRect()
+          return b ? `${Math.round(b.width)}x${Math.round(b.height)}` : '-'
+        }
+        log(
+          `PANELS prefs L=${pr.panelLeft} R=${pr.panelRight} B=${pr.panelBottom} | left=${r('.editor-left')} center=${r('.editor-center')} right=${r('.editor-right')} bottom=${r('.editor-bottom')} viewer=${r('.editor-viewer')}`
+        )
       } else if ('screenshot' in s) {
         await sleep(400)
         await window.mrow.dev!.screenshot(s.screenshot)

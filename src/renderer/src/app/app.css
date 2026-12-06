@@ -86,6 +86,7 @@
 .editor {
   height: 100%;
   display: grid;
+  /* Column / row sizes are set inline from the panel prefs (Editor.tsx); these are the defaults. */
   grid-template-columns: 260px minmax(0, 1fr) 300px;
   grid-template-rows: 36px minmax(0, 1fr) 290px;
   grid-template-areas:
@@ -152,6 +153,8 @@
 }
 .editor-center {
   grid-area: center;
+  /* The transport bar switches to a wrapping layout when the viewer column is narrow (transport.css). */
+  container: center / inline-size;
   display: flex;
   flex-direction: column;
   min-width: 0;
@@ -176,6 +179,56 @@
   border-top: 1px solid var(--border);
   min-height: 0;
   min-width: 0;
+}
+
+/* Panel resize handles: a wide invisible hit area centred on the edge; an accent line on hover / drag. */
+.panel-handle {
+  position: absolute;
+  z-index: 20;
+  touch-action: none;
+}
+.panel-handle.ph-x {
+  width: 7px;
+  margin-left: -3.5px;
+  cursor: col-resize;
+}
+.panel-handle.ph-y {
+  height: 7px;
+  margin-top: -3.5px;
+  cursor: row-resize;
+}
+.panel-handle::after {
+  content: '';
+  position: absolute;
+  background: var(--accent);
+  opacity: 0;
+  transition: opacity 0.12s 0.08s;
+}
+.panel-handle.ph-x::after {
+  top: 0;
+  bottom: 0;
+  left: 2.5px;
+  width: 2px;
+}
+.panel-handle.ph-y::after {
+  left: 0;
+  right: 0;
+  top: 2.5px;
+  height: 2px;
+}
+.panel-handle:hover::after,
+.panel-handle.dragging::after {
+  opacity: 1;
+}
+body.resizing-x,
+body.resizing-x * {
+  cursor: col-resize !important;
+  user-select: none !important;
+}
+body.resizing-y,
+body.resizing-y * {
+  cursor: row-resize !important;
+  user-select: none !important;
 }
 
 .toast {

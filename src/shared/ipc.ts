@@ -104,6 +104,7 @@ export interface MrowApi {
     script: string
     createProject(parentDir: string, name: string): Promise<OpenedProject>
     screenshot(path: string): Promise<void>
+    mouseDrag(from: { x: number; y: number }, to: { x: number; y: number }, steps?: number): Promise<void>
     log(msg: string): void
     quit(): void
   }

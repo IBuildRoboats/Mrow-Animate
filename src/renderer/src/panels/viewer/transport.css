@@ -59,3 +59,16 @@
 .tb-x {
   color: var(--text-3);
 }
+/* Narrow viewer column (panels dragged wide / small window): no fixed centre column, everything wraps. */
+@container center (max-width: 860px) {
+  .tb {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 6px 12px;
+  }
+  .tb-side,
+  .tb-right {
+    justify-content: center;
+  }
+}
