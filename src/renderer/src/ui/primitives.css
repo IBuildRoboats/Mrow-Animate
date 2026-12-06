@@ -343,3 +343,82 @@
   opacity: 0.35;
   cursor: default;
 }
+
+/* NumberCombo: type a number or pick a preset */
+.ui-combo {
+  display: inline-flex;
+  align-items: stretch;
+  height: 26px;
+  border: 1px solid var(--border-strong);
+  background: var(--panel-2);
+  border-radius: var(--radius);
+  overflow: hidden;
+}
+.ui-combo:focus-within,
+.ui-combo.open {
+  border-color: var(--accent);
+}
+.ui-combo-input {
+  width: 3.2em;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  padding: 0 2px 0 7px;
+  outline: none;
+  font: inherit;
+  text-align: right;
+}
+.ui-combo-suffix {
+  display: flex;
+  align-items: center;
+  padding: 0 6px 0 4px;
+  color: var(--text-2);
+  white-space: nowrap;
+}
+.ui-combo-btn {
+  width: 22px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-left: 1px solid var(--border-strong);
+  background: transparent;
+  color: var(--text-2);
+  cursor: pointer;
+  padding: 0;
+}
+.ui-combo-btn:hover {
+  background: var(--panel-3);
+  color: var(--text);
+}
+.ui-combo-list {
+  position: fixed;
+  z-index: 1000;
+  padding: 4px;
+  background: var(--panel-2);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-lg);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
+  display: flex;
+  flex-direction: column;
+  max-height: 60vh;
+  overflow-y: auto;
+}
+.ui-combo-opt {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  height: 24px;
+  padding: 0 4px 0 12px;
+  border: 0;
+  border-radius: 3px;
+  background: transparent;
+  color: var(--text);
+  cursor: pointer;
+}
+.ui-combo-opt:hover {
+  background: var(--accent-soft);
+}
+.ui-combo-opt.active {
+  color: var(--accent);
+}

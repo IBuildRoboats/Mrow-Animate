@@ -37,6 +37,8 @@ type Step =
   | { shiftClick: { x: number; y: number } }
   | { logState: true }
   | { clickText: string }
+  | { clickSel: string }
+  | { type: { sel: string; text: string } }
   | { windowSize: { w: number; h: number } }
   | { screenshot: string }
   | { quit: true }
@@ -110,12 +112,20 @@ export async function runDevScript(): Promise<void> {
         const b = Array.from(document.querySelectorAll('button')).find((x) => x.textContent?.trim().startsWith(s.clickText))
         if (!b) throw new Error('clickText: not found ' + s.clickText)
         b.click()
+      } else if ('clickSel' in s) {
+        ;(document.querySelector(s.clickSel) as HTMLElement | null)?.click()
+      } else if ('type' in s) {
+        const el = document.querySelector(s.type.sel) as HTMLInputElement
+        el.focus()
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(el, s.type.text)
+        el.dispatchEvent(new Event('input', { bubbles: true }))
+        el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
       } else if ('windowSize' in s) {
         window.resizeTo(s.windowSize.w, s.windowSize.h)
       } else if ('logState' in s) {
         const p = getProject()
         const ui = useUiStore.getState()
-        log(`STATE view=${ui.viewMode} playhead=${p.session.playhead} track=${p.session.activeTrackId} splits=${JSON.stringify(activeShot(p).splits.map((k) => ({ f: k.frame, n: k.lines.length, a: k.lines[0]?.a, r: k.regions })))}`)
+        log(`STATE fps=${p.fps} view=${ui.viewMode} playhead=${p.session.playhead} track=${p.session.activeTrackId} splits=${JSON.stringify(activeShot(p).splits.map((k) => ({ f: k.frame, n: k.lines.length, a: k.lines[0]?.a, r: k.regions })))}`)
       }
       else if ('screenshot' in s) {
         await sleep(400)

@@ -2,10 +2,10 @@ import type { ReactNode } from 'react'
 import { useProject, useActiveShot } from '@/state/selectors'
 import { useProjectStore, saveNow } from '@/state/projectStore'
 import { setFps } from '@/state/actions'
-import { Select, Button } from '@/ui/primitives'
+import { NumberCombo, Button } from '@/ui/primitives'
 import { CameraStatus } from '@/panels/camera/CameraStatus'
 
-const FPS_OPTIONS = [6, 8, 10, 12, 15, 24, 25, 30].map((f) => ({ value: String(f), label: `${f} fps` }))
+const FPS_PRESETS = [6, 8, 10, 12, 15, 24, 25, 30, 48, 50, 60]
 
 export function TitleBar(): ReactNode {
   const project = useProject()
@@ -24,10 +24,14 @@ export function TitleBar(): ReactNode {
       </div>
       <div className="titlebar-right">
         <CameraStatus />
-        <Select
-          value={String(project.fps)}
-          options={FPS_OPTIONS.some((o) => o.value === String(project.fps)) ? FPS_OPTIONS : [...FPS_OPTIONS, { value: String(project.fps), label: `${project.fps} fps` }]}
-          onChange={(v) => setFps(Number(v))}
+        <NumberCombo
+          value={project.fps}
+          options={FPS_PRESETS}
+          min={1}
+          max={120}
+          suffix="fps"
+          onChange={setFps}
+          title="Frame rate: type any value (1–120) or pick one. Timing stays in sync (holds are rescaled)."
         />
         <Button
           size="sm"

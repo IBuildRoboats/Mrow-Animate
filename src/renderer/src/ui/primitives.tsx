@@ -2,7 +2,8 @@
  * Shared UI primitives for the Studio Classic look. Use these instead of ad-hoc styles so the UI
  * can be re-skinned later from theme.css + primitives.css alone.
  */
-import { useState, type ButtonHTMLAttributes, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type ButtonHTMLAttributes, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
 import './primitives.css'
 
 export function cx(...c: (string | false | null | undefined)[]): string {
@@ -200,6 +201,121 @@ export function NumberStepper(props: {
           <svg viewBox="0 0 10 6" width="9" height="6"><path d="M1 1 5 5 9 1" fill="none" stroke="currentColor" strokeWidth="1.5" /></svg>
         </button>
       </div>
+    </div>
+  )
+}
+
+/**
+ * Number text box with a dropdown of presets: type any value (applied on Enter / blur, ArrowUp/Down step
+ * by 1) or open the list and pick one. Values are rounded and clamped to [min, max].
+ */
+export function NumberCombo(props: {
+  value: number
+  options: number[]
+  onChange: (v: number) => void
+  min?: number
+  max?: number
+  suffix?: string
+  title?: string
+  className?: string
+}): ReactNode {
+  const { value, min = 1, max = Infinity } = props
+  const [draft, setDraft] = useState<string | null>(null)
+  const [open, setOpen] = useState(false)
+  const boxRef = useRef<HTMLDivElement>(null)
+  const listRef = useRef<HTMLDivElement>(null)
+  const [pos, setPos] = useState({ left: 0, top: 0, width: 0 })
+
+  const set = (n: number): void => {
+    const v = Math.min(max, Math.max(min, Math.round(n)))
+    if (Number.isFinite(v) && v !== value) props.onChange(v)
+  }
+  const commit = (): void => {
+    if (draft === null) return
+    const n = parseFloat(draft)
+    if (Number.isFinite(n)) set(n)
+    setDraft(null)
+  }
+
+  useLayoutEffect(() => {
+    if (!open) return
+    const r = boxRef.current?.getBoundingClientRect()
+    const w = listRef.current?.offsetWidth ?? 0
+    if (r) setPos({ left: Math.max(4, Math.min(r.left, window.innerWidth - Math.max(w, r.width) - 4)), top: r.bottom + 4, width: r.width })
+  }, [open])
+
+  useEffect(() => {
+    if (!open) return
+    const onDown = (e: PointerEvent): void => {
+      const t = e.target as Node
+      if (!listRef.current?.contains(t) && !boxRef.current?.contains(t)) setOpen(false)
+    }
+    const onKey = (e: KeyboardEvent): void => {
+      if (e.key !== 'Escape') return
+      e.stopPropagation()
+      setOpen(false)
+    }
+    const close = (): void => setOpen(false)
+    window.addEventListener('pointerdown', onDown, true)
+    window.addEventListener('keydown', onKey, true)
+    window.addEventListener('blur', close)
+    return () => {
+      window.removeEventListener('pointerdown', onDown, true)
+      window.removeEventListener('keydown', onKey, true)
+      window.removeEventListener('blur', close)
+    }
+  }, [open])
+
+  return (
+    <div ref={boxRef} className={cx('ui-combo', open && 'open', props.className)} title={props.title}>
+      <input
+        className="ui-combo-input mono"
+        type="text"
+        inputMode="numeric"
+        value={draft ?? String(value)}
+        onChange={(e) => setDraft(e.target.value)}
+        onFocus={(e) => e.currentTarget.select()}
+        onBlur={commit}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') {
+            commit()
+            setOpen(false)
+            e.currentTarget.blur()
+          } else if (e.key === 'Escape') {
+            setDraft(null)
+            e.currentTarget.blur()
+          } else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+            e.preventDefault()
+            setDraft(null)
+            set(value + (e.key === 'ArrowUp' ? 1 : -1))
+          }
+        }}
+      />
+      {props.suffix && <span className="ui-combo-suffix">{props.suffix}</span>}
+      <button type="button" className="ui-combo-btn" tabIndex={-1} onClick={() => setOpen((o) => !o)} aria-label="Show options">
+        <svg viewBox="0 0 10 6" width="9" height="6"><path d="M1 1 5 5 9 1" fill="none" stroke="currentColor" strokeWidth="1.5" /></svg>
+      </button>
+      {open &&
+        createPortal(
+          <div ref={listRef} className="ui-combo-list" style={{ left: pos.left, top: pos.top, minWidth: pos.width }}>
+            {props.options.map((o) => (
+              <button
+                key={o}
+                type="button"
+                className={cx('ui-combo-opt', o === value && 'active')}
+                onClick={() => {
+                  setDraft(null)
+                  set(o)
+                  setOpen(false)
+                }}
+              >
+                <span className="mono">{o}</span>
+                {props.suffix && <span className="ui-combo-suffix">{props.suffix}</span>}
+              </button>
+            ))}
+          </div>,
+          document.body
+        )}
     </div>
   )
 }
