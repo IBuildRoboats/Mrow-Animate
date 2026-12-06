@@ -12,11 +12,11 @@ vi.hoisted(() => {
 
 import type { FrameAsset, Id, Project } from '@shared/project'
 import { frameStarts, trackLength } from '@shared/project'
-import { newProject, newTrack, newShot } from '@shared/factory'
+import { migrateProject, newProject, newTrack, newShot } from '@shared/factory'
 import { getProject, mutateSession, redo, undo, useProjectStore } from './projectStore'
 import { useUiStore } from './uiStore'
 import { captureSlot } from './selectors'
-import { placeCapturedAsset, setActiveTrack, setInsertIndex, setPlayhead } from './actions'
+import { addShot, addTrack, placeCapturedAsset, setActiveTrack, setInsertIndex, setPlayhead } from './actions'
 import {
   addMarker,
   addStoryboardPin,
@@ -34,6 +34,8 @@ import {
   placeAssets,
   removeStoryboardPin,
   renameShot,
+  renameTrack,
+  setTrackFlags,
   replaceFrameAsset,
   setHold,
   updateMarker
@@ -284,6 +286,47 @@ describe('shots & tracks', () => {
     expect(getProject().shots[0].splits[0].regions).toEqual({ '-': getProject().shots[0].tracks[0].id })
     expect(getProject().session.activeTrackId).toBe(getProject().shots[0].tracks[0].id)
     expect(deleteTrack(getProject().shots[0].tracks[0].id, () => true)).toBe(false)
+  })
+})
+
+describe('tracks are shared by every shot', () => {
+  it('adds a track to every shot, and new shots get all tracks', () => {
+    // setup(): shot A has 2 tracks, shot B 1 (as an old project could).
+    addTrack()
+    expect(getProject().shots.map((s) => s.tracks.map((t) => t.name))).toEqual([
+      ['Track 1', 'Track 2', 'Track 3'],
+      ['Track 1', 'Track 2', 'Track 3']
+    ])
+    addShot()
+    const p = getProject()
+    expect(p.shots[2].tracks.map((t) => t.name)).toEqual(['Track 1', 'Track 2', 'Track 3'])
+    const ids = p.shots.flatMap((s) => s.tracks.map((t) => t.id))
+    expect(new Set(ids).size).toBe(ids.length) // each shot still has its own track objects
+  })
+
+  it('renames, hides, locks and deletes a track in every shot', () => {
+    addTrack()
+    const [a, b] = getProject().shots
+    renameTrack(a.tracks[1].id, 'Cat')
+    setTrackFlags(b.tracks[1].id, { visible: false, locked: true })
+    for (const s of getProject().shots) expect(s.tracks[1]).toMatchObject({ name: 'Cat', visible: false, locked: true })
+    const confirm = vi.fn(() => true)
+    expect(deleteTrack(getProject().shots[1].tracks[1].id, confirm)).toBe(true)
+    expect(confirm.mock.calls[0]).toEqual([expect.stringContaining('from every shot and its 2 frame placements')])
+    expect(getProject().shots.map((s) => s.tracks.map((t) => t.name))).toEqual([
+      ['Track 1', 'Track 3'],
+      ['Track 1', 'Track 3']
+    ])
+    undo()
+    expect(getProject().shots.map((s) => s.tracks.length)).toEqual([3, 3])
+  })
+
+  it('fills in missing tracks when an older project opens', () => {
+    const p = migrateProject(setup())
+    expect(p.shots.map((s) => s.tracks.map((t) => t.name))).toEqual([
+      ['Track 1', 'Track 2'],
+      ['Track 1', 'Track 2']
+    ])
   })
 })
 

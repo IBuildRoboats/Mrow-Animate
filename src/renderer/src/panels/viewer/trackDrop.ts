@@ -76,7 +76,9 @@ export function dropTrackOnRegion(ctx: SplitContext, payload: TrackDragPayload, 
 
     // Resolve (or create) the track.
     let index = 'newTrack' in payload ? shot.tracks.length : payload.laneIndex
-    while (shot.tracks.length <= index) shot.tracks.push(newTrack(shot.tracks.length))
+    // A new track is added to every shot (tracks are shared by all shots).
+    while (shot.tracks.length <= index)
+      for (const s of d.shots) if (s.tracks.length <= index) s.tracks.push(newTrack(s.tracks.length))
     index = Math.min(index, shot.tracks.length - 1)
     const track = shot.tracks[index]
 

@@ -374,9 +374,12 @@ export function renameTrack(trackId: Id, name: string): void {
   const n = name.trim()
   const found = findTrack(getProject(), trackId)
   if (!n || !found || found.track.name === n) return
+  // Tracks are shared by all shots: rename lane N everywhere.
   mutate('Rename track', (d) => {
-    const t = draftTrack(d, trackId)
-    if (t) t.name = n
+    for (const s of d.shots) {
+      const t = s.tracks[found.trackIndex]
+      if (t) t.name = n
+    }
   })
 }
 
@@ -386,29 +389,43 @@ export function setTrackFlags(trackId: Id, patch: { visible?: boolean; locked?: 
   const label =
     patch.locked !== undefined ? (patch.locked ? 'Lock track' : 'Unlock track') : patch.visible ? 'Show track' : 'Hide track'
   mutate(label, (d) => {
-    const t = draftTrack(d, trackId)
-    if (t) Object.assign(t, patch)
+    for (const s of d.shots) {
+      const t = s.tracks[found.trackIndex]
+      if (t) Object.assign(t, patch)
+    }
   })
 }
 
-/** Deletes a track from its shot (asks first if it has frames). Returns true if deleted. */
+/**
+ * Deletes a track from every shot (tracks are shared by all shots; asks first if any shot has frames on it).
+ * Returns true if deleted.
+ */
 export function deleteTrack(trackId: Id, confirm: Confirm = defaultConfirm): boolean {
-  const found = findTrack(getProject(), trackId)
+  const p = getProject()
+  const found = findTrack(p, trackId)
   if (!found) return false
+  const ti = found.trackIndex
   if (found.shot.tracks.length <= 1) {
     toast('A shot needs at least one track')
     return false
   }
-  const n = found.track.frames.length
-  if (n > 0 && !confirm(`Delete "${found.track.name}" of ${found.shot.name} and its ${plural(n, 'frame placement')}?\nThe captured images stay in the library.`))
+  const lane = p.shots.map((s) => s.tracks[ti]).filter((t): t is Track => !!t)
+  const n = lane.reduce((a, t) => a + t.frames.length, 0)
+  const where = p.shots.length > 1 ? ' from every shot' : ''
+  if (n > 0 && !confirm(`Delete "${found.track.name}"${where} and its ${plural(n, 'frame placement')}?\nThe captured images stay in the library.`))
     return false
-  const gone = new Set(found.track.frames.map((f) => f.id))
+  const gone = new Set(lane.flatMap((t) => t.frames.map((f) => f.id)))
+  const goneIds = new Set(lane.map((t) => t.id))
   mutate(`Delete ${found.track.name}`, (d) => {
-    const shot = d.shots[found.shotIndex]
-    shot.tracks.splice(found.trackIndex, 1)
-    shot.splits = dropTrackFromSplits(current(shot.splits), trackId)
-    if (d.session.activeTrackId === trackId) {
-      d.session.activeTrackId = shot.tracks[Math.min(found.trackIndex, shot.tracks.length - 1)].id
+    for (const shot of d.shots) {
+      const t = shot.tracks[ti]
+      if (!t || shot.tracks.length <= 1) continue
+      shot.tracks.splice(ti, 1)
+      shot.splits = dropTrackFromSplits(current(shot.splits), t.id)
+    }
+    if (d.session.activeTrackId && goneIds.has(d.session.activeTrackId)) {
+      const shot = d.shots.find((s) => s.id === d.session.activeShotId) ?? d.shots[0]
+      d.session.activeTrackId = shot.tracks[Math.min(ti, shot.tracks.length - 1)].id
       d.session.insertIndex = null
     }
   })

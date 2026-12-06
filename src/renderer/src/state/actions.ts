@@ -5,7 +5,7 @@ import type { DeflickerSettings } from '@shared/deflicker'
 import type { FrameAsset, GuideSettings, Id, OnionSettings, Project, Shot, Track } from '@shared/project'
 import { frameStarts, gapOf, shotStarts } from '@shared/project'
 import { insertBlock, setGap } from '@shared/trackGaps'
-import { newId, newShot, newTrack } from '@shared/factory'
+import { newId, newShot, newTrack, syncTrackLanes } from '@shared/factory'
 import { mutate, mutateSession, getProject } from './projectStore'
 import { activeShot, captureSlot } from './selectors'
 import { useUiStore } from './uiStore'
@@ -84,21 +84,25 @@ export function updateGuides(patch: Partial<GuideSettings>): void {
 
 export function addShot(): void {
   mutate('Add shot', (d) => {
-    const shot = newShot(d.shots.length)
-    d.shots.push(shot)
+    d.shots.push(newShot(d.shots.length))
+    syncTrackLanes(d.shots) // the new shot gets every track the others have
+    const shot = d.shots[d.shots.length - 1]
     d.session.activeShotId = shot.id
     d.session.activeTrackId = shot.tracks[0].id
     d.session.insertIndex = null
   })
 }
 
+/** Adds a track to every shot (tracks are shared by all shots) and makes it the working track. */
 export function addTrack(shotId?: Id): void {
   mutate('Add track', (d) => {
     const shot = draftShot(d, shotId ?? activeShot(getProject()).id)
     if (!shot) return
-    const t = newTrack(shot.tracks.length)
-    shot.tracks.push(t)
-    d.session.activeTrackId = t.id
+    const index = Math.max(...d.shots.map((s) => s.tracks.length))
+    syncTrackLanes(d.shots)
+    for (const s of d.shots) s.tracks.push(newTrack(index))
+    d.session.activeShotId = shot.id
+    d.session.activeTrackId = shot.tracks[index].id
     d.session.insertIndex = null
   })
 }

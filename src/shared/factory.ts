@@ -24,6 +24,27 @@ export function newTrack(index: number): Track {
   }
 }
 
+/**
+ * Tracks are shared by every shot: lane N is "Track N" in all of them. Each shot keeps its own Track object
+ * (own id, own frames) but every shot has the same number of tracks, with the same name, colour, visibility
+ * and lock. Pads shots that are short of tracks, copying those settings from the first shot that has them.
+ * Mutates `shots` (works on immer drafts too).
+ */
+export function syncTrackLanes(shots: Shot[]): void {
+  const n = Math.max(1, ...shots.map((s) => s.tracks.length))
+  for (let i = 0; i < n; i++) {
+    const model = shots.find((s) => s.tracks[i])?.tracks[i]
+    for (const s of shots) {
+      while (s.tracks.length <= i) {
+        const t = newTrack(s.tracks.length)
+        if (model && s.tracks.length === i)
+          Object.assign(t, { name: model.name, color: model.color, visible: model.visible, locked: model.locked })
+        s.tracks.push(t)
+      }
+    }
+  }
+}
+
 export function newShot(index: number): Shot {
   return { id: newId(), name: `Shot ${index + 1}`, tracks: [newTrack(0)], splits: [] }
 }
@@ -90,6 +111,8 @@ export function migrateProject(raw: unknown): Project {
     ...s,
     splits: s.splits.map((k) => ({ ...k, lines: (k.lines ?? []).map(migrateSplitLine) }))
   }))
+  // Older projects could have a different number of tracks per shot: every shot now has them all.
+  syncTrackLanes(merged.shots)
   if (!merged.session.activeShotId || !merged.shots.some((s) => s.id === merged.session.activeShotId)) {
     merged.session.activeShotId = merged.shots[0].id
     merged.session.activeTrackId = merged.shots[0].tracks[0]?.id ?? null

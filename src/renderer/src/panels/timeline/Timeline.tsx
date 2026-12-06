@@ -560,7 +560,7 @@ export function Timeline(): ReactNode {
       openMenu(e, [
         { heading: shot.name },
         { label: 'Rename', onSelect: () => setRenamingShot(shot.id) },
-        { label: 'Add track to this shot', onSelect: () => addTrack(shot.id) },
+        { label: 'Add track', onSelect: () => addTrack(shot.id) },
         { separator: true },
         { label: 'Delete shot…', danger: true, disabled: shots.length <= 1, onSelect: () => deleteShot(shot.id) }
       ]),
