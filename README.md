@@ -74,7 +74,7 @@ Encoding uses the bundled ffmpeg (`ffmpeg-static`).
 
 ### Deflicker
 
-**Deflicker** under the viewer (next to Hold) evens out small frame-to-frame exposure changes in frame view
+**Deflicker** in the toolbar above the viewer (after Histogram) evens out small frame-to-frame exposure changes in frame view
 and playback; **Light / Normal / Strong** averages over ±2 / ±4 / ±8 frames. Live view, onion skins and
 library previews are never changed. The export dialog's **Reduce flicker** checkbox (on when the viewer's
 Deflicker is on) applies the same correction to video and image sequences, and to each track on its own in

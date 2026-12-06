@@ -6,6 +6,7 @@ import { useUiStore, type ViewMode } from '@/state/uiStore'
 import { useCameraStore } from '@/state/cameraStore'
 import { cameraActions } from '@/camera/manager'
 import { Button, Segmented, cx } from '@/ui/primitives'
+import { DeflickerControl } from './DeflickerControl'
 import { GuidesMenu } from './GuidesMenu'
 import { useViewerStore } from './viewerStore'
 import { splitReadout } from './scene'
@@ -129,6 +130,7 @@ export function ViewerToolbar(): ReactNode {
         <Button size="sm" active={ui.histogram} onClick={() => ui.set({ histogram: !ui.histogram })} title="Histogram">
           <IconHistogram /> <span className="vt-text">Histogram</span>
         </Button>
+        <DeflickerControl />
       </div>
     </div>
   )

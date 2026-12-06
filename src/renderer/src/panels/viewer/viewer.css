@@ -356,7 +356,7 @@
   display: flex;
   align-items: center;
   gap: 4px;
-  padding: 0 8px;
+  padding: 0 7px;
   border-left: 1px solid var(--border);
   flex: none;
 }
@@ -470,4 +470,20 @@
   .vt-group {
     padding: 0 6px;
   }
+}
+/* Deflicker: still measuring some frames */
+.vt-busy {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent);
+  animation: vt-busy 1s ease-in-out infinite alternate;
+}
+@keyframes vt-busy {
+  from { opacity: 0.25; }
+  to { opacity: 1; }
+}
+/* Deflicker strength (Light / Normal / Strong): compact */
+.vt .ui-select.vt-df-strength {
+  padding: 0 2px;
 }
