@@ -36,6 +36,8 @@ type Step =
   | { select: number[] }
   | { shiftClick: { x: number; y: number } }
   | { logState: true }
+  | { setHold: { index: number; hold: number } }
+  | { exportRun: Record<string, unknown> }
   | { clickText: string }
   | { clickSel: string }
   | { type: { sel: string; text: string } }
@@ -126,6 +128,23 @@ export async function runDevScript(): Promise<void> {
         el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
       } else if ('windowSize' in s) {
         window.resizeTo(s.windowSize.w, s.windowSize.h)
+      } else if ('setHold' in s) {
+        mutate('hold', (d) => {
+          const sh = d.shots.find((x) => x.id === d.session.activeShotId)!
+          const t = sh.tracks.find((x) => x.id === d.session.activeTrackId)!
+          t.frames[s.setHold.index].hold = s.setHold.hold
+        })
+      } else if ('exportRun' in s) {
+        const { runExport } = await import('@/export/runExport')
+        const t0 = performance.now()
+        let last = ''
+        const outs = await runExport(
+          getProject(),
+          { mode: 'video', videoFormat: 'mp4', imageFormat: 'png', size: 1920, quality: 'high', range: {}, out: '', name: 'Test', ...s.exportRun } as never,
+          (pr) => (last = pr.label),
+          new AbortController().signal
+        )
+        log(`EXPORT done in ${Math.round(performance.now() - t0)} ms (${last}): ${outs.join(' | ')}`)
       } else if ('logState' in s) {
         const p = getProject()
         const ui = useUiStore.getState()

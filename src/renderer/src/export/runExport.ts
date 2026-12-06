@@ -1,0 +1,232 @@
+/**
+ * Runs an export: plan (plan.ts) -> composite each run of identical frames on the GPU (exportRenderer.ts)
+ * -> stream raw RGBA to ffmpeg in the main process (window.mrow.export), repeated for holds.
+ *
+ * Modes:
+ *  - video:  stitched MP4 (H.264) or MOV (ProRes 422 HQ)
+ *  - images: stitched PNG / JPEG sequence, one file per project frame (holds repeated)
+ *  - tracks: per track, a PNG sequence with alpha (+ a grayscale matte sequence) for Premiere: stack
+ *            Track 1 at the bottom and the others above it in order and you get the final picture back.
+ */
+import type { FrameAsset, Id, Project } from '@shared/project'
+import { fileUrl, joinPath } from '@shared/ipc'
+import type { EncodeJob } from '@shared/exporting'
+import { absPath } from '@/state/projectStore'
+import { buildPlan, laneCount, planLength, stepAssets, type PlanRange, type PlanStep } from './plan'
+import { ExportRenderer } from './exportRenderer'
+
+export type ExportMode = 'video' | 'images' | 'tracks'
+export type ExportQuality = 'high' | 'standard' | 'small'
+
+export interface ExportOptions {
+  mode: ExportMode
+  videoFormat: 'mp4' | 'prores'
+  imageFormat: 'png' | 'jpeg'
+  /** Long edge in pixels; 'source' = the camera's size. */
+  size: 'source' | number
+  quality: ExportQuality
+  range: PlanRange
+  /** Video: file path. Images / tracks: folder. */
+  out: string
+  /** File name stem for image sequences. */
+  name: string
+}
+
+export interface ExportProgress {
+  done: number
+  total: number
+  label: string
+}
+
+/** Preview JPEGs are about this long on their long edge. */
+const PREVIEW_EDGE = 1920
+const RASTER = /\.(jpe?g|png)$/i
+
+export const CRF: Record<ExportQuality, number> = { high: 16, standard: 20, small: 25 }
+const JPEG_Q: Record<ExportQuality, number> = { high: 2, standard: 4, small: 7 }
+
+export function isRawAsset(a: FrameAsset): boolean {
+  return !RASTER.test(a.file)
+}
+
+/** First asset that appears in the plan (sets the aspect and the "source" size). */
+export function firstAsset(p: Project, steps: PlanStep[]): FrameAsset | null {
+  for (const s of steps)
+    for (const id of s.lanes) {
+      const a = id ? p.assets[id] : undefined
+      if (a) return a
+    }
+  return null
+}
+
+const even = (n: number): number => Math.max(2, Math.round(n / 2) * 2)
+
+/** Output size for a long-edge choice, keeping the camera's aspect (even numbers, for video encoders). */
+export function outputSize(p: Project, steps: PlanStep[], size: 'source' | number): { w: number; h: number } {
+  const a = firstAsset(p, steps)
+  const aw = a && a.width > 0 ? a.width : p.aspect.w * 120
+  const ah = a && a.height > 0 ? a.height : p.aspect.h * 120
+  const sourceEdge = a && isRawAsset(a) ? PREVIEW_EDGE : Math.max(aw, ah)
+  const edge = size === 'source' ? sourceEdge : size
+  return aw >= ah ? { w: even(edge), h: even((edge * ah) / aw) } : { w: even((edge * aw) / ah), h: even(edge) }
+}
+
+/** Decoded images, resized to the output size, with a small LRU so holds/splits don't re-decode. */
+class ImageCache {
+  private map = new Map<Id, Promise<ImageBitmap>>()
+  constructor(
+    private p: Project,
+    private w: number,
+    private h: number,
+    private max = 8
+  ) {}
+
+  get(id: Id): Promise<ImageBitmap> {
+    let v = this.map.get(id)
+    if (v) {
+      this.map.delete(id)
+      this.map.set(id, v)
+      return v
+    }
+    v = this.load(id)
+    this.map.set(id, v)
+    while (this.map.size > this.max) {
+      const [old, pr] = this.map.entries().next().value as [Id, Promise<ImageBitmap>]
+      this.map.delete(old)
+      void pr.then((b) => b.close()).catch(() => undefined)
+    }
+    return v
+  }
+
+  private async load(id: Id): Promise<ImageBitmap> {
+    const a = this.p.assets[id]
+    if (!a) throw new Error(`Missing image ${id}`)
+    const big = Math.max(this.w, this.h) > PREVIEW_EDGE
+    const rel = big && !isRawAsset(a) ? a.file : a.preview || a.file
+    const res = await fetch(fileUrl(absPath(rel)))
+    if (!res.ok) throw new Error(`Couldn't read ${rel}`)
+    return createImageBitmap(await res.blob(), { resizeWidth: this.w, resizeHeight: this.h, resizeQuality: 'high' })
+  }
+
+  dispose(): void {
+    for (const pr of this.map.values()) void pr.then((b) => b.close()).catch(() => undefined)
+    this.map.clear()
+  }
+}
+
+function abortError(): Error {
+  const e = new Error('Export cancelled')
+  e.name = 'AbortError'
+  return e
+}
+
+/** Runs the export; resolves with the files/folders written. Rejects with AbortError when cancelled. */
+export async function runExport(
+  p: Project,
+  opt: ExportOptions,
+  onProgress: (pr: ExportProgress) => void,
+  signal: AbortSignal
+): Promise<string[]> {
+  const steps = buildPlan(p, opt.range)
+  const total = planLength(steps)
+  if (!total) throw new Error('Nothing to export')
+  const { w, h } = outputSize(p, steps, opt.size)
+  const renderer = new ExportRenderer(w, h)
+  const cache = new ImageCache(p, w, h)
+  const running = new Set<number>()
+  const api = window.mrow.export
+  const outputs: string[] = []
+
+  const begin = async (job: EncodeJob): Promise<number> => {
+    const id = await api.begin(job)
+    running.add(id)
+    return id
+  }
+  const end = async (id: number): Promise<void> => {
+    await api.end(id)
+    running.delete(id)
+  }
+
+  /** Decodes what a step needs and uploads it. */
+  const prepare = async (ids: Id[]): Promise<void> => {
+    const images = new Map<Id, ImageBitmap>()
+    await Promise.all(ids.map(async (id) => images.set(id, await cache.get(id))))
+    renderer.setImages(images, new Set(ids))
+  }
+
+  try {
+    if (opt.mode === 'video' || opt.mode === 'images') {
+      const job: EncodeJob =
+        opt.mode === 'video'
+          ? { kind: opt.videoFormat, out: opt.out, w, h, fps: p.fps, quality: CRF[opt.quality] }
+          : { kind: opt.imageFormat, out: opt.out, name: opt.name, w, h, fps: p.fps, quality: JPEG_Q[opt.quality] }
+      const id = await begin(job)
+      let done = 0
+      for (let i = 0; i < steps.length; i++) {
+        if (signal.aborted) throw abortError()
+        const s = steps[i]
+        const ids = stepAssets(s)
+        await prepare(ids)
+        // Start decoding the next step while this one encodes.
+        for (const n of steps[i + 1] ? stepAssets(steps[i + 1]) : []) void cache.get(n).catch(() => undefined)
+        await api.frame(id, renderer.render(s, 'final'), s.count)
+        done += s.count
+        onProgress({ done, total, label: `Frame ${done} of ${total}` })
+      }
+      await end(id)
+      outputs.push(opt.out)
+    } else {
+      const lanes = laneCount(p, opt.range)
+      const empty = new Uint8Array(w * h * 4)
+      let done = 0
+      for (let lane = 0; lane < lanes; lane++) {
+        const name = `Track ${lane + 1}`
+        const colorDir = joinPath(opt.out, name)
+        const matteDir = joinPath(opt.out, `${name} matte`)
+        const color = await begin({ kind: 'png', out: colorDir, name, w, h, fps: p.fps, alpha: true })
+        const matte = await begin({ kind: 'png', out: matteDir, name: `${name} matte`, w, h, fps: p.fps })
+        for (const s of steps) {
+          if (signal.aborted) throw abortError()
+          const own = s.lanes[lane] ?? null
+          await prepare(own ? [own] : [])
+          await api.frame(color, own ? renderer.render(s, 'lane', lane) : empty, s.count)
+          await api.frame(matte, renderer.render(s, 'matte', lane), s.count)
+          done += s.count
+          onProgress({ done, total: total * lanes, label: `${name}: frame ${done - lane * total} of ${total}` })
+        }
+        await end(color)
+        await end(matte)
+        outputs.push(colorDir, matteDir)
+      }
+      await window.mrow.fs.writeFile(joinPath(opt.out, 'README.txt'), new TextEncoder().encode(premiereNotes(p, lanes, w, h)).buffer as ArrayBuffer)
+    }
+    return outputs
+  } catch (e) {
+    await Promise.all([...running].map((id) => api.cancel(id).catch(() => undefined)))
+    throw signal.aborted ? abortError() : e
+  } finally {
+    cache.dispose()
+    renderer.dispose()
+  }
+}
+
+function premiereNotes(p: Project, lanes: number, w: number, h: number): string {
+  const names = Array.from({ length: lanes }, (_, i) => `Track ${i + 1}`)
+  return [
+    `${p.name}: per-track export (${w}x${h}, ${p.fps} fps)`,
+    '',
+    'Each "Track N" folder is a PNG sequence with transparency: the track is opaque where it shows in the',
+    'final picture (split regions, feathered edges included) and transparent elsewhere.',
+    'Each "Track N matte" folder is the same mask as black-and-white images (for Track Matte Key).',
+    '',
+    'In Premiere Pro:',
+    '  1. Import each folder: File > Import, select the first image, tick "Image Sequence".',
+    `     (Set Preferences > Media > Indeterminate Media Timebase to ${p.fps} fps first.)`,
+    `  2. Put ${names[0]} on V1, ${names.slice(1).join(', ') || 'the others'} on V2, V3, ... in that order.`,
+    '  3. That stack rebuilds the stitched picture. To change a split edge, hide a track\'s own alpha',
+    '     (Effect: Alpha Adjust > Ignore Alpha) and use its matte with Track Matte Key instead.',
+    '',
+    'Frames where a track has no image are fully transparent. Holds are written as repeated files, so',
+    'frame numbers match the timeline.'
+  ].join('\r\n')
+}

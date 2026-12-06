@@ -47,6 +47,18 @@ Click the camera pill in the title bar to pick and connect a camera.
 | Ctrl+D | Duplicate frames · Ctrl+Z / Ctrl+Shift+Z undo / redo |
 | Esc | Stop / clear selection, insert point, retake |
 
+## Export
+
+**Export…** in the title bar (Ctrl+E):
+
+- **Video**: MP4 (H.264) or MOV (ProRes 422 HQ) of the stitched cut, at the project frame rate.
+- **Image sequence**: PNG or JPEG, one file per project frame (holds are repeated so numbering matches the timeline).
+- **Per-track (Premiere)**: for each track, a PNG sequence with transparency plus a black-and-white matte
+  sequence, and a README. Stacking Track 1 at the bottom and the others above it rebuilds the stitched picture.
+
+Sizes: camera size, 4K, HD or 1280 wide (aspect kept). RAW captures export from their 1920px previews.
+Encoding uses the bundled ffmpeg (`ffmpeg-static`).
+
 ## Timeline and splits
 
 - Clicking or scrubbing the timeline shows the frame under the playhead. Where the track you're working on

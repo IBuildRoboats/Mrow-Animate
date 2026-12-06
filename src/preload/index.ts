@@ -19,6 +19,14 @@ const api: MrowApi = {
   dialog: {
     pickFiles: (opts) => ipcRenderer.invoke('dialog:pickFiles', opts)
   },
+  export: {
+    pickFile: (opts) => ipcRenderer.invoke('export:pickFile', opts),
+    pickFolder: (opts) => ipcRenderer.invoke('export:pickFolder', opts),
+    begin: (job) => ipcRenderer.invoke('export:begin', job),
+    frame: (id, rgba, repeat) => ipcRenderer.invoke('export:frame', id, rgba, repeat),
+    end: (id) => ipcRenderer.invoke('export:end', id),
+    cancel: (id) => ipcRenderer.invoke('export:cancel', id)
+  },
   bridge: {
     status: () => ipcRenderer.invoke('bridge:status'),
     restart: () => ipcRenderer.invoke('bridge:restart'),

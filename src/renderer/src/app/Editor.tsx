@@ -10,6 +10,7 @@ import { OnionPanel } from '@/panels/onion/OnionPanel'
 import { Timeline } from '@/panels/timeline/Timeline'
 import { useUiStore } from '@/state/uiStore'
 import { useHotkey } from './hotkeys'
+import { ExportDialog } from '@/export/ExportDialog'
 import { undo, redo, saveNow } from '@/state/projectStore'
 import './app.css'
 
@@ -20,6 +21,7 @@ export function Editor(): ReactNode {
   useHotkey('Ctrl+Shift+Z', 'Redo', () => redo(), true)
   useHotkey('Ctrl+Y', 'Redo', () => redo(), true)
   useHotkey('Ctrl+S', 'Save', () => void saveNow())
+  useHotkey('Ctrl+E', 'Export', () => useUiStore.getState().set({ exportOpen: true }))
 
   return (
     <div className="editor">
@@ -42,6 +44,7 @@ export function Editor(): ReactNode {
       <section className="editor-bottom">
         <Timeline />
       </section>
+      <ExportDialog />
       {toast && <div className={`toast t-${toast.tone}`}>{toast.text}</div>}
     </div>
   )

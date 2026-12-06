@@ -29,6 +29,8 @@ interface UiState {
   retakeTarget: Id | null
   /** Show live histogram overlay. */
   histogram: boolean
+  /** Export dialog open. */
+  exportOpen: boolean
   /** Toast / status message. */
   toast: { text: string; tone: 'info' | 'error' } | null
   set(patch: Partial<Omit<UiState, 'set'>>): void
@@ -46,6 +48,7 @@ export const useUiStore = create<UiState>((set) => ({
   peaking: false,
   previewAssetId: null,
   retakeTarget: null,
+  exportOpen: false,
   histogram: false,
   toast: null,
   set: (patch) => set(patch)

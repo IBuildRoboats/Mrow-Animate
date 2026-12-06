@@ -1,0 +1,129 @@
+.ex-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 900;
+  background: rgba(0, 0, 0, 0.55);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.ex-dialog {
+  width: min(620px, calc(100vw - 32px));
+  max-height: calc(100vh - 32px);
+  overflow: auto;
+  background: var(--panel);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-lg);
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.6);
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.ex-head {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  font-size: 15px;
+}
+.ex-head .dim {
+  font-size: var(--fs-sm);
+}
+.ex-body {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.ex-body:disabled {
+  opacity: 0.6;
+}
+.ex-grid {
+  display: grid;
+  grid-template-columns: 70px 1fr;
+  align-items: center;
+  gap: 10px 12px;
+}
+.ex-label {
+  color: var(--text-2);
+}
+.ex-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.ex-path {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  direction: rtl;
+  text-align: left;
+  padding: 4px 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--panel-2);
+  font-size: var(--fs-sm);
+}
+.ex-note {
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+  line-height: 1.45;
+}
+.ex-warn {
+  padding: 6px 8px;
+  border-radius: var(--radius);
+  background: rgba(230, 170, 60, 0.12);
+  color: #e6b450;
+  font-size: var(--fs-sm);
+}
+.ex-error {
+  padding: 6px 8px;
+  border-radius: var(--radius);
+  background: rgba(224, 90, 90, 0.12);
+  color: var(--danger);
+  font-size: var(--fs-sm);
+  word-break: break-word;
+}
+.ex-done {
+  color: var(--accent);
+  font-weight: 600;
+}
+.ex-progress {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.ex-bar {
+  height: 8px;
+  border-radius: 4px;
+  background: var(--panel-3);
+  overflow: hidden;
+}
+.ex-bar i {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+  transition: width 0.15s linear;
+}
+.ex-progress-text {
+  display: flex;
+  justify-content: space-between;
+  font-size: var(--fs-sm);
+}
+.ex-foot {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.ex-body > .ui-seg,
+.ex-grid > .ui-seg {
+  justify-self: start;
+  align-self: flex-start;
+  width: auto;
+}

@@ -4,6 +4,7 @@ import { useProjectStore, saveNow } from '@/state/projectStore'
 import { setFps } from '@/state/actions'
 import { NumberCombo, Button } from '@/ui/primitives'
 import { CameraStatus } from '@/panels/camera/CameraStatus'
+import { useUiStore } from '@/state/uiStore'
 
 const FPS_PRESETS = [6, 8, 10, 12, 15, 24, 25, 30, 48, 50, 60]
 
@@ -23,6 +24,9 @@ export function TitleBar(): ReactNode {
         <span className="dim titlebar-save">{saving ? 'saving…' : dirty ? 'unsaved' : 'saved'}</span>
       </div>
       <div className="titlebar-right">
+        <Button size="sm" onClick={() => useUiStore.getState().set({ exportOpen: true })} title="Export video, image sequence or per-track files (Ctrl+E)">
+          Export…
+        </Button>
         <CameraStatus />
         <NumberCombo
           value={project.fps}

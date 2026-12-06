@@ -1,4 +1,5 @@
 import type { Project } from './project'
+import type { EncodeJob } from './exporting'
 
 /** Custom protocol that serves local files to the renderer: `mrow-file:///D:/path/to/file.jpg`. */
 export const FILE_PROTOCOL = 'mrow-file'
@@ -48,6 +49,20 @@ export interface MrowApi {
   }
   dialog: {
     pickFiles(opts: { title: string; filters: { name: string; extensions: string[] }[]; multi: boolean }): Promise<string[]>
+  }
+  export: {
+    /** Save dialog for a video file. Null if cancelled. */
+    pickFile(opts: { title: string; defaultPath: string; ext: string; name: string }): Promise<string | null>
+    /** Folder picker for image sequences. Null if cancelled. */
+    pickFolder(opts: { title: string; defaultPath: string }): Promise<string | null>
+    /** Starts an ffmpeg encode; returns a job id. */
+    begin(job: EncodeJob): Promise<number>
+    /** Sends one top-down RGBA frame, written `repeat` times (holds). */
+    frame(id: number, rgba: Uint8Array, repeat: number): Promise<void>
+    /** Finishes the file(s); rejects with ffmpeg's error if encoding failed. */
+    end(id: number): Promise<void>
+    /** Stops and deletes what was written. */
+    cancel(id: number): Promise<void>
   }
   bridge: {
     status(): Promise<BridgeStatus>

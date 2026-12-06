@@ -5,6 +5,7 @@ import { FILE_PROTOCOL } from '@shared/ipc'
 import { registerProjectIpc } from './project'
 import { BridgeManager } from './bridge'
 import { registerDevIpc } from './dev'
+import { killExports, registerExportIpc } from './exporter'
 
 protocol.registerSchemesAsPrivileged([
   {
@@ -68,6 +69,7 @@ app.whenReady().then(() => {
   })
 
   registerProjectIpc()
+  registerExportIpc()
 
   ipcMain.handle('dialog:pickFiles', async (_e, opts: { title: string; filters: Electron.FileFilter[]; multi: boolean }) => {
     const r = await dialog.showOpenDialog({
@@ -94,4 +96,7 @@ app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') app.quit()
 })
 
-app.on('before-quit', () => bridge.stop())
+app.on('before-quit', () => {
+  bridge.stop()
+  killExports()
+})
