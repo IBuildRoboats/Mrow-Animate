@@ -20,7 +20,7 @@ public static class UsbDriverSetup
     public sealed record UsbCamera(string InstanceId, string Name, string Service, ushort Vid, ushort Pid)
     {
         /// <summary>True when libusb can open it (WinUSB / libusbK / libusb0 bound).</summary>
-        public bool UsbAccessible => Service is "WinUSB" or "libusbK" or "libusb0";
+        public bool UsbAccessible => Service.ToUpperInvariant() is "WINUSB" or "LIBUSBK" or "LIBUSB0";
     }
 
     // ------------------------------------------------------------------ detection (no admin needed)
@@ -163,7 +163,7 @@ public static class UsbDriverSetup
     static void SetClass(DeviceHandle d, Guid cls)
     {
         var dev = d.Dev;
-        var bytes = Encoding.Unicode.GetBytes(cls.ToString("B").ToUpperInvariant() + " ");
+        var bytes = Encoding.Unicode.GetBytes(cls.ToString("B").ToUpperInvariant() + "\0");
         if (!SetupDiSetDeviceRegistryPropertyW(d.Set, ref dev, SPDRP_CLASSGUID, bytes, (uint)bytes.Length))
             throw Last("change the camera's device class");
     }
@@ -179,7 +179,7 @@ public static class UsbDriverSetup
         }
         // Zadig/libwdi leaves an INF matching this exact camera in the driver store; Windows would pick it again.
         var removed = new List<string>();
-        var hwid = $"USB\\VID_{vid:X4}&PID_{pid:X4}";
+        var hwid = $"VID_{vid:X4}&PID_{pid:X4}"; // libwdi INFs write DeviceID = "VID_xxxx&PID_xxxx"
         foreach (var inf in Directory.EnumerateFiles(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "INF"), "oem*.inf"))
         {
             string text;

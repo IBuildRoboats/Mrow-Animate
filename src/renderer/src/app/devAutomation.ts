@@ -68,10 +68,14 @@ export async function runDevScript(): Promise<void> {
         const r = await window.mrow.project.open(s.open)
         useProjectStore.getState().load(r.dir, r.project)
       } else if ('connect' in s) {
+        // "gphoto2:*" = first camera whose id starts with "gphoto2:".
+        const want = s.connect
+        const match = (id: string): boolean => (want.endsWith('*') ? id.startsWith(want.slice(0, -1)) : id === want)
         initCameras()
-        await until(() => useCameraStore.getState().cameras.some((c) => c.id === s.connect))
-        await cameraActions.connect(s.connect)
-        await until(() => useCameraStore.getState().connected?.id === s.connect)
+        await until(() => useCameraStore.getState().cameras.some((c) => match(c.id)), 30000)
+        const id = useCameraStore.getState().cameras.find((c) => match(c.id))!.id
+        await cameraActions.connect(id)
+        await until(() => useCameraStore.getState().connected?.id === id, 30000)
       } else if ('wait' in s) await sleep(s.wait)
       else if ('capture' in s) {
         for (let i = 0; i < s.capture; i++) {
