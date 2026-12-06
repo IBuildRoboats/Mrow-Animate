@@ -1,12 +1,19 @@
 /**
- * Split lines of the active shot: region tints + labels, infinite dashed lines, and the editing UI
- * (drag endpoints / body, Shift = 15° snap, angle readout, region -> track assignment menu,
- * add / delete / feather). All project edits go through `mutate` (undoable); drags edit a local
- * draft and commit once on release.
+ * Split lines of the active shot: region tints + labels, dashed polylines (end segments extend to the
+ * image edges), and the editing UI:
+ *  - click a line to select it (accent color + point handles); click empty image to deselect and pick
+ *    the track a region shows;
+ *  - drag a point handle to move that point (Shift = 15° snap against its neighbor);
+ *  - drag a line anywhere else to move the whole line;
+ *  - right-click a line to insert a point there, right-click a point to remove it (lines keep 2+);
+ *  - Delete / Backspace or "Delete line" removes the SELECTED line; Esc deselects.
+ * All project edits go through `editSplit` (undoable, written to every targeted frame); drags edit a
+ * local draft and commit once on release, so each drag is one undo step.
  */
-import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
 import type { Id, Shot, SplitLine } from '@shared/project'
 import { regionKey } from '@shared/project'
+import { MAX_LINE_POINTS, MAX_SPLIT_POINTS, polylineIsSimple, type RegionPoly } from '@shared/splitGeometry'
 import { newId } from '@shared/factory'
 import { editSplit, splitScopeLabel, type SplitContext } from '@/state/splitContext'
 import { useUiStore } from '@/state/uiStore'
@@ -15,7 +22,6 @@ import { useHotkey } from '@/app/hotkeys'
 import {
   UNIT_RECT,
   clampUnit,
-  clipInfiniteLine,
   lineAngleDeg,
   regionsAfterAddLine,
   regionsAfterRemoveLine,
@@ -25,27 +31,32 @@ import {
 } from '@/gl/math'
 import { regionTrack, shotRegions, trackShortName } from './scene'
 import { useViewerStore } from './viewerStore'
+import { linePx, offsetPx, pathD, regionD } from './splitDraw'
 
-type DragKind = 'a' | 'b' | 'body' | 'bg'
 interface Drag {
-  kind: DragKind
+  /** 'pt' = one point, 'line' = the whole line, 'bg' = empty image (click = region menu). */
+  kind: 'pt' | 'line' | 'bg'
   id: Id | null
+  /** Point index for 'pt'. */
+  index: number
   start: Pt
   client: Pt
-  orig: SplitLine | null
+  orig: Pt[]
   moved: boolean
 }
 
 /** Default offsets for successive new lines so they don't stack on top of each other. */
 const NEW_LINE_X = [0.5, 0.3, 0.7, 0.2, 0.8, 0.4, 0.6, 0.1]
 const MAX_FEATHER = 0.1
+/** Shortest allowed segment, in image heights (pixel space). */
+const MIN_SEGMENT = 0.015
 
 export function addSplitLine(ctx: SplitContext): Id {
   const id = newId()
   const x = NEW_LINE_X[ctx.split.lines.length % NEW_LINE_X.length]
   editSplit(ctx, 'Add split line', (s) => {
     const first = s.lines.length === 0
-    s.lines.push({ id, a: { x: x + 0.05, y: 0 }, b: { x: x - 0.05, y: 1 }, feather: 0 })
+    s.lines.push({ id, points: [{ x: x + 0.05, y: 0 }, { x: x - 0.05, y: 1 }], feather: 0 })
     if (first && Object.keys(s.regions).length === 0 && ctx.shot.tracks.length > 1) {
       // Left of a top->bottom line is '+': Track 1 left, Track 2 right (like the mockup).
       s.regions = { '+': ctx.shot.tracks[0].id, '-': ctx.shot.tracks[1].id }
@@ -65,6 +76,42 @@ export function deleteSplitLine(ctx: SplitContext, lineId: Id): void {
   })
 }
 
+/** Replaces one line's points (one undo step). Region keys are per-line sides, so the region map stays. */
+function setLinePoints(ctx: SplitContext, label: string, lineId: Id, points: Pt[]): void {
+  editSplit(ctx, label, (s) => {
+    const l = s.lines.find((x) => x.id === lineId)
+    if (l) l.points = points.map((p) => ({ x: p.x, y: p.y }))
+  })
+}
+
+/** Points an editor change may produce: no tiny segments, no self-crossing (sides stay well defined). */
+export function validLinePoints(points: Pt[], aspect: number): boolean {
+  for (let i = 0; i + 1 < points.length; i++) {
+    if (Math.hypot((points[i + 1].x - points[i].x) * aspect, points[i + 1].y - points[i].y) < MIN_SEGMENT) return false
+  }
+  return polylineIsSimple(points)
+}
+
+/**
+ * Where a right-click on piece `ins` of a line inserts a point: the click projected onto that piece
+ * (piece 0 = start ray, piece i = segment P(i-1)→P(i), piece n = end ray), so the shape doesn't change.
+ */
+export function insertPointOnLine(points: Pt[], ins: number, p: Pt): Pt[] | null {
+  const n = points.length
+  const [a, b] = ins === 0 ? [points[0], points[1]] : ins >= n ? [points[n - 2], points[n - 1]] : [points[ins - 1], points[ins]]
+  const dx = b.x - a.x
+  const dy = b.y - a.y
+  const len2 = dx * dx + dy * dy
+  if (len2 < 1e-12) return null
+  let t = ((p.x - a.x) * dx + (p.y - a.y) * dy) / len2
+  if (ins === 0) t = Math.min(t, 0)
+  else if (ins >= n) t = Math.max(t, 1)
+  else t = Math.min(1, Math.max(0, t))
+  const q = clampUnit({ x: a.x + t * dx, y: a.y + t * dy })
+  const at = Math.min(ins, n)
+  return [...points.slice(0, at), q, ...points.slice(at)]
+}
+
 /** Topmost y of a convex polygon along the vertical x = cx (for placing region labels). */
 function topAt(poly: Pt[], cx: number): number {
   let best = Infinity
@@ -76,6 +123,23 @@ function topAt(poly: Pt[], cx: number): number {
     best = Math.min(best, y)
   }
   return Number.isFinite(best) ? best : 0
+}
+
+/** Piece of a region that holds its label anchor (labels are kept below that piece's top edge). */
+function anchorPiece(r: RegionPoly): Pt[] {
+  const inside = (poly: Pt[]): boolean => {
+    let pos = false
+    let neg = false
+    for (let i = 0; i < poly.length; i++) {
+      const a = poly[i]
+      const b = poly[(i + 1) % poly.length]
+      const c = (b.x - a.x) * (r.anchor.y - a.y) - (b.y - a.y) * (r.anchor.x - a.x)
+      if (c > 1e-12) pos = true
+      if (c < -1e-12) neg = true
+    }
+    return !(pos && neg)
+  }
+  return r.polys.find(inside) ?? r.polys[0]
 }
 
 export function SplitOverlay(props: {
@@ -93,6 +157,7 @@ export function SplitOverlay(props: {
   const selectedId = useViewerStore((s) => s.selectedLineId)
   const setViewer = useViewerStore((s) => s.set)
   const [draft, setDraft] = useState<SplitLine[] | null>(null)
+  const [dragging, setDragging] = useState<{ id: Id; index: number } | null>(null)
   const [featherDraft, setFeatherDraft] = useState<number | null>(null)
   const [menu, setMenu] = useState<{ x: number; y: number; key: string } | null>(null)
   const drag = useRef<Drag | null>(null)
@@ -115,29 +180,34 @@ export function SplitOverlay(props: {
   let lines = draft ?? split.lines
   if (featherDraft !== null && selectedId)
     lines = lines.map((l) => (l.id === selectedId ? { ...l, feather: featherDraft } : l))
-  const selected = lines.find((l) => l.id === selectedId) ?? null
+  const selected = canEdit ? (lines.find((l) => l.id === selectedId) ?? null) : null
   const z = zr ?? UNIT_RECT
   const toPx = (p: Pt): Pt => ({ x: ((p.x - z.x) / z.w) * W, y: ((p.y - z.y) / z.h) * H })
   const regions = lines.length ? shotRegions(lines) : []
+  const totalPoints = split.lines.reduce((a, l) => a + l.points.length, 0)
 
   const norm = (e: { clientX: number; clientY: number }): Pt => {
     const r = svgRef.current!.getBoundingClientRect()
     return { x: (e.clientX - r.left) / r.width, y: (e.clientY - r.top) / r.height }
   }
+  const lineById = (id: string | null): SplitLine | undefined => (id ? split.lines.find((l) => l.id === id) : undefined)
 
   const onPointerDown = (e: ReactPointerEvent<SVGSVGElement>): void => {
     if (!canEdit || e.button !== 0) return
     const t = e.target as Element
-    const kind = t.getAttribute('data-kind') as DragKind | null
+    const kind = t.getAttribute('data-kind')
     const id = t.getAttribute('data-id')
     const p = norm(e)
     svgRef.current!.setPointerCapture(e.pointerId)
     setMenu(null)
-    if (kind && id) {
-      setViewer({ selectedLineId: id })
-      drag.current = { kind, id, start: p, client: { x: e.clientX, y: e.clientY }, orig: lines.find((l) => l.id === id) ?? null, moved: false }
+    const line = lineById(id)
+    const base = { start: p, client: { x: e.clientX, y: e.clientY }, moved: false }
+    if (line && (kind === 'pt' || kind === 'seg')) {
+      setViewer({ selectedLineId: line.id })
+      const index = kind === 'pt' ? Number(t.getAttribute('data-index')) : -1
+      drag.current = { kind: kind === 'pt' ? 'pt' : 'line', id: line.id, index, orig: line.points, ...base }
     } else {
-      drag.current = { kind: 'bg', id: null, start: p, client: { x: e.clientX, y: e.clientY }, orig: null, moved: false }
+      drag.current = { kind: 'bg', id: null, index: -1, orig: [], ...base }
     }
   }
 
@@ -146,27 +216,31 @@ export function SplitOverlay(props: {
     if (!d) return
     if (!d.moved && Math.hypot(e.clientX - d.client.x, e.clientY - d.client.y) < 3) return
     d.moved = true
-    if (d.kind === 'bg' || !d.orig) return
+    if (d.kind === 'bg' || !d.id) return
     const o = d.orig
-    const p = clampUnit(norm(e))
-    let a = o.a
-    let b = o.b
-    if (d.kind === 'a') a = e.shiftKey ? snapEndpoint(o.b, p, aspect) : p
-    else if (d.kind === 'b') b = e.shiftKey ? snapEndpoint(o.a, p, aspect) : p
-    else {
+    let points: Pt[]
+    if (d.kind === 'pt') {
+      const p = clampUnit(norm(e))
+      const neighbor = o[d.index > 0 ? d.index - 1 : 1]
+      const q = e.shiftKey ? snapEndpoint(neighbor, p, aspect) : p
+      points = o.map((x, i) => (i === d.index ? q : x))
+      setDragging({ id: d.id, index: d.index })
+    } else {
       const raw = norm(e)
-      const dx = Math.min(1 - Math.max(o.a.x, o.b.x), Math.max(-Math.min(o.a.x, o.b.x), raw.x - d.start.x))
-      const dy = Math.min(1 - Math.max(o.a.y, o.b.y), Math.max(-Math.min(o.a.y, o.b.y), raw.y - d.start.y))
-      a = { x: o.a.x + dx, y: o.a.y + dy }
-      b = { x: o.b.x + dx, y: o.b.y + dy }
+      const xs = o.map((p) => p.x)
+      const ys = o.map((p) => p.y)
+      const dx = Math.min(1 - Math.max(...xs), Math.max(-Math.min(...xs), raw.x - d.start.x))
+      const dy = Math.min(1 - Math.max(...ys), Math.max(-Math.min(...ys), raw.y - d.start.y))
+      points = o.map((p) => ({ x: p.x + dx, y: p.y + dy }))
     }
-    if (Math.hypot((a.x - b.x) * aspect, a.y - b.y) < 0.02) return // keep the line non-degenerate
-    setDraft(split.lines.map((l) => (l.id === d.id ? { ...l, a, b } : l)))
+    if (d.kind === 'pt' && !validLinePoints(points, aspect)) return // keep the last valid shape
+    setDraft(split.lines.map((l) => (l.id === d.id ? { ...l, points } : l)))
   }
 
   const onPointerUp = (e: ReactPointerEvent<SVGSVGElement>): void => {
     const d = drag.current
     drag.current = null
+    setDragging(null)
     if (!d) return
     if (d.kind === 'bg') {
       if (!d.moved) {
@@ -180,16 +254,31 @@ export function SplitOverlay(props: {
     }
     if (d.moved && draft && d.id) {
       const moved = draft.find((l) => l.id === d.id)
-      if (moved)
-        editSplit(ctx, 'Move split line', (s) => {
-          const l = s.lines.find((x) => x.id === d.id)
-          if (l) {
-            l.a = { ...moved.a }
-            l.b = { ...moved.b }
-          }
-        })
+      if (moved) setLinePoints(ctx, d.kind === 'pt' ? 'Move split point' : 'Move split line', d.id, moved.points)
     }
     setDraft(null)
+  }
+
+  /** Right-click: on a line inserts a point, on a point removes it. */
+  const onContextMenu = (e: ReactMouseEvent<SVGSVGElement>): void => {
+    e.preventDefault()
+    if (!canEdit || drag.current) return
+    const t = e.target as Element
+    const kind = t.getAttribute('data-kind')
+    const line = lineById(t.getAttribute('data-id'))
+    if (!line) return
+    setMenu(null)
+    setViewer({ selectedLineId: line.id })
+    if (kind === 'pt') {
+      const index = Number(t.getAttribute('data-index'))
+      if (line.points.length <= 2) return
+      const points = line.points.filter((_, i) => i !== index)
+      if (validLinePoints(points, aspect)) setLinePoints(ctx, 'Remove split point', line.id, points)
+    } else if (kind === 'seg') {
+      if (line.points.length >= MAX_LINE_POINTS || totalPoints >= MAX_SPLIT_POINTS) return
+      const points = insertPointOnLine(line.points, Number(t.getAttribute('data-ins')), norm(e))
+      if (points && validLinePoints(points, aspect)) setLinePoints(ctx, 'Add split point', line.id, points)
+    }
   }
 
   const commitFeather = (): void => {
@@ -214,99 +303,109 @@ export function SplitOverlay(props: {
   // ---- region tints + labels
   const regionEls: ReactNode[] = []
   const labels: ReactNode[] = []
-  if (lines.length) {
-    for (const r of regions) {
-      const track = regionTrack(shot, split.regions, r.key)
-      const pts = r.poly.map(toPx)
-      regionEls.push(
-        <polygon
-          key={`r${r.key}`}
-          className="region"
-          points={pts.map((p) => `${p.x},${p.y}`).join(' ')}
-          fill={track.color}
-          fillOpacity={0.1}
-        />
+  for (const r of regions) {
+    const track = regionTrack(shot, split.regions, r.key)
+    regionEls.push(<path key={`r${r.key}`} className="region" d={regionD(r.polys, toPx)} fill={track.color} fillOpacity={0.1} />)
+    if (!zr && r.area > 0.01) {
+      const top = topAt(anchorPiece(r), r.anchor.x)
+      // Keep clear of the HUD pills along the top edge.
+      const y = Math.min(r.anchor.y * H, top * H + 48)
+      const rec = track.id === props.activeTrackId
+      labels.push(
+        <div key={`l${r.key}`} className="lv-region-label" style={{ left: r.anchor.x * W, top: y }}>
+          <span className="lv-region-tag" style={{ background: track.color }} title={track.name}>
+            {trackShortName(shot, track)}
+          </span>
+          <span className={`lv-region-sub${rec ? ' rec' : ''}`}>
+            {rec ? 'REC' : track.name}
+            {track.locked ? ' · locked' : ''}
+          </span>
+        </div>
       )
-      if (!zr && r.area > 0.01) {
-        const top = topAt(r.poly, r.centroid.x)
-        // Keep clear of the HUD pills along the top edge.
-        const y = Math.min(r.centroid.y * H, top * H + 48)
-        const rec = track.id === props.activeTrackId
-        labels.push(
-          <div key={`l${r.key}`} className="lv-region-label" style={{ left: r.centroid.x * W, top: y }}>
-            <span className="lv-region-tag" style={{ background: track.color }} title={track.name}>
-              {trackShortName(shot, track)}
-            </span>
-            <span className={`lv-region-sub${rec ? ' rec' : ''}`}>
-              {rec ? 'REC' : track.name}
-              {track.locked ? ' · locked' : ''}
-            </span>
-          </div>
-        )
-      }
     }
   }
 
-  // ---- lines
+  // ---- lines (selected one last, so it and its handles sit on top)
+  const ordered = selected ? [...lines.filter((l) => l !== selected), selected] : lines
   const lineEls: ReactNode[] = []
   let angleLabel: ReactNode = null
-  for (const l of lines) {
-    const seg = clipInfiniteLine(toPx(l.a), toPx(l.b), { x: 0, y: 0, w: W, h: H })
-    if (!seg) continue
-    const [p, q] = seg
-    const isSel = canEdit && l.id === selectedId
+  for (const l of ordered) {
+    const px = linePx(l, toPx, W, H)
+    if (px.length < 2) continue
+    const isSel = l === selected
     const color = isSel ? 'var(--accent)' : '#fff'
+    const d = pathD(px)
     // Feather band (±feather/2 of image width, perpendicular to the line).
     let band: ReactNode = null
     if (l.feather > 0) {
-      const dx = q.x - p.x
-      const dy = q.y - p.y
-      const len = Math.hypot(dx, dy) || 1
       const off = (l.feather * W) / z.w / 2
-      const nx = (-dy / len) * off
-      const ny = (dx / len) * off
       band = (
-        <g opacity={0.45}>
-          <line x1={p.x + nx} y1={p.y + ny} x2={q.x + nx} y2={q.y + ny} stroke={color} strokeWidth={1} strokeDasharray="2 4" />
-          <line x1={p.x - nx} y1={p.y - ny} x2={q.x - nx} y2={q.y - ny} stroke={color} strokeWidth={1} strokeDasharray="2 4" />
+        <g opacity={0.45} fill="none" stroke={color} strokeWidth={1} strokeDasharray="2 4">
+          <path d={pathD(offsetPx(px, off))} />
+          <path d={pathD(offsetPx(px, -off))} />
         </g>
       )
     }
     lineEls.push(
       <g key={l.id}>
         {band}
-        <line x1={p.x} y1={p.y} x2={q.x} y2={q.y} stroke="rgba(0,0,0,0.6)" strokeWidth={3.5} />
-        <line x1={p.x} y1={p.y} x2={q.x} y2={q.y} stroke={color} strokeWidth={1.6} strokeDasharray="7 5" />
-        {canEdit && (
-          <line className="hit" data-kind="body" data-id={l.id} x1={p.x} y1={p.y} x2={q.x} y2={q.y} stroke="transparent" strokeWidth={14} />
-        )}
+        <path d={d} fill="none" stroke="rgba(0,0,0,0.6)" strokeWidth={isSel ? 4.5 : 3.5} strokeLinejoin="round" />
+        <path d={d} fill="none" stroke={color} strokeWidth={isSel ? 2.2 : 1.6} strokeDasharray="7 5" strokeLinejoin="round" />
         {canEdit &&
-          (['a', 'b'] as const).map((k) => {
-            const h = toPx(l[k])
+          px.slice(0, -1).map((p, i) => (
+            <line
+              key={`s${i}`}
+              className="hit"
+              data-kind="seg"
+              data-id={l.id}
+              data-ins={i}
+              x1={p.x}
+              y1={p.y}
+              x2={px[i + 1].x}
+              y2={px[i + 1].y}
+              stroke="transparent"
+              strokeWidth={16}
+            >
+              <title>{isSel ? 'Drag to move the line · right-click to add a point' : 'Click to select this line'}</title>
+            </line>
+          ))}
+        {isSel &&
+          l.points.map((p, i) => {
+            const h = toPx(p)
+            const active = dragging?.id === l.id && dragging.index === i
             return (
-              <circle
-                key={k}
-                className="handle"
-                data-kind={k}
-                data-id={l.id}
-                cx={h.x}
-                cy={h.y}
-                r={isSel ? 6.5 : 5}
-                fill={isSel ? 'var(--accent)' : '#fff'}
-                stroke="rgba(0,0,0,0.7)"
-                strokeWidth={1.5}
-              />
+              <g key={`p${i}`}>
+                <circle className="handle" data-kind="pt" data-id={l.id} data-index={i} cx={h.x} cy={h.y} r={10} fill="transparent">
+                  <title>{l.points.length > 2 ? 'Drag to move · right-click to remove' : 'Drag to move'}</title>
+                </circle>
+                <circle
+                  className="handle-dot"
+                  cx={h.x}
+                  cy={h.y}
+                  r={active ? 7.5 : 6}
+                  fill={i === 0 || i === l.points.length - 1 ? 'var(--accent)' : '#fff'}
+                  stroke="rgba(0,0,0,0.75)"
+                  strokeWidth={1.5}
+                  pointerEvents="none"
+                />
+              </g>
             )
           })}
       </g>
     )
     if (isSel) {
-      const m = toPx({ x: (l.a.x + l.b.x) / 2, y: (l.a.y + l.b.y) / 2 })
-      angleLabel = (
-        <div className="lv-angle" style={{ left: m.x, top: m.y }}>
-          {Math.round(lineAngleDeg(l.a, l.b, aspect))}°
-        </div>
-      )
+      // Angle readout: the segment being dragged (point and its snap neighbor), or a straight line's angle.
+      const dragIdx = dragging?.id === l.id ? dragging.index : -1
+      if (dragIdx >= 0 || l.points.length === 2) {
+        const a = dragIdx >= 0 ? l.points[dragIdx > 0 ? dragIdx - 1 : 1] : l.points[0]
+        const b = dragIdx >= 0 ? l.points[dragIdx] : l.points[1]
+        const m = dragIdx >= 0 ? toPx(b) : toPx({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 })
+        angleLabel = (
+          <div className="lv-angle" style={{ left: m.x + (dragIdx >= 0 ? 8 : 0), top: m.y }}>
+            {Math.round(lineAngleDeg(a, b, aspect))}°
+          </div>
+        )
+      }
     }
   }
 
@@ -322,9 +421,11 @@ export function SplitOverlay(props: {
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
         onPointerUp={onPointerUp}
+        onContextMenu={onContextMenu}
         onPointerCancel={() => {
           drag.current = null
           setDraft(null)
+          setDragging(null)
         }}
       >
         {regionEls}
@@ -335,26 +436,21 @@ export function SplitOverlay(props: {
       {canEdit && <SplitEditKeys ctx={ctx} closeMenu={menu ? () => setMenu(null) : null} />}
       {canEdit && (
         <div className="lv-editbar" onPointerDown={(e) => e.stopPropagation()}>
-          <span className="lbl">
-            Split lines · {split.lines.length}
-          </span>
+          <span className="lbl">Split lines · {split.lines.length}</span>
           <span className="lbl lv-split-scope" title="Edits apply only to these frames. Select frames in the timeline (Shift/Ctrl-click) to edit several at once.">
             Editing {splitScopeLabel(ctx)}
           </span>
           <Button size="sm" onClick={() => setViewer({ selectedLineId: addSplitLine(ctx) })} title="Add a split line">
             Add line
           </Button>
-          <Button
-            size="sm"
-            variant="ghost"
-            disabled={!selected}
-            onClick={() => selected && deleteSplitLine(ctx, selected.id)}
-            title="Delete the selected line (Del)"
-          >
-            Delete
-          </Button>
+          {/* Wrapped: disabled buttons don't show their own tooltip. */}
+          <span title={selected ? 'Delete the selected line (Del)' : 'Click a line to select it'}>
+            <Button size="sm" variant="ghost" disabled={!selected} onClick={() => selected && deleteSplitLine(ctx, selected.id)}>
+              Delete line
+            </Button>
+          </span>
           <span className="lbl">Feather</span>
-          <div className="ui-slider" style={{ width: 170, flex: "none" }}>
+          <div className="ui-slider" style={{ width: 170, flex: 'none' }}>
             <input
               type="range"
               min={0}
@@ -367,11 +463,16 @@ export function SplitOverlay(props: {
               onPointerUp={commitFeather}
               onKeyUp={commitFeather}
               onBlur={commitFeather}
-              title="Seam softness (hard cut → soft blend)"
+              title={selected ? 'Seam softness (hard cut → soft blend)' : 'Click a line to select it'}
             />
             <span className="ui-slider-val mono">{(feather * 100).toFixed(1)}%</span>
           </div>
-          <span className="lbl">Shift: snap 15°</span>
+          <span
+            className="lbl"
+            title="Click a line to select it. Drag a point to move it, drag the line to move all of it. Right-click the line to add a point, right-click a point to remove it. Shift snaps to 15°."
+          >
+            Right-click: add / remove point · Shift: 15°
+          </span>
           <Button size="sm" variant="primary" onClick={() => useUiStore.getState().set({ editingSplitLines: false })}>
             Done
           </Button>
@@ -394,18 +495,16 @@ export function SplitOverlay(props: {
 }
 
 function SplitEditKeys(props: { ctx: SplitContext; closeMenu: (() => void) | null }): ReactNode {
-  useHotkey('Delete', 'Delete selected split line', () => {
+  const del = (): void | false => {
     const id = useViewerStore.getState().selectedLineId
-    if (!id) return false
+    if (!id || !props.ctx.split.lines.some((l) => l.id === id)) return false
     deleteSplitLine(props.ctx, id)
-  })
-  useHotkey('Backspace', 'Delete selected split line', () => {
-    const id = useViewerStore.getState().selectedLineId
-    if (!id) return false
-    deleteSplitLine(props.ctx, id)
-  })
-  useHotkey('Escape', 'Leave split-line editing', () => {
+  }
+  useHotkey('Delete', 'Delete selected split line', del)
+  useHotkey('Backspace', 'Delete selected split line', del)
+  useHotkey('Escape', 'Deselect split line / leave split-line editing', () => {
     if (props.closeMenu) props.closeMenu()
+    else if (useViewerStore.getState().selectedLineId) useViewerStore.getState().set({ selectedLineId: null })
     else useUiStore.getState().set({ editingSplitLines: false })
   })
   return null

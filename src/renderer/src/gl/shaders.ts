@@ -1,3 +1,5 @@
+import { MAX_SPLIT_POINTS, packSplitLines, SPLIT_DIST_GLSL } from '@shared/splitGeometry'
+
 /**
  * GLSL ES 3.00 sources for the live-view compositor.
  *
@@ -12,6 +14,49 @@ export const MAX_LAYERS = 32
 /** Max split lines / regions supported by the stitch shader. */
 export const MAX_LINES = 8
 export const MAX_REGIONS = 32
+
+/**
+ * Split-line GLSL shared by the viewer (FINAL_FRAG) and the export renderer, so both stitch with the
+ * exact same math. Lines are polylines packed by `packSplitLines` (shared/splitGeometry.ts): points as
+ * vec4 pairs, plus each line's start index and point count. Needs `uniform float u_aspect` declared first.
+ * `splitSoftSide(l, p)` = soft membership of the '+' side of line l (smoothstep over the feather, in
+ * image widths), with p = (uv.x, uv.y / u_aspect).
+ */
+export const SPLIT_GLSL = /* glsl */ `
+uniform int u_lineCount;
+uniform vec4 u_pts[${MAX_SPLIT_POINTS / 2}];
+uniform int u_lineStart[${MAX_LINES}];
+uniform int u_lineLen[${MAX_LINES}];
+uniform float u_feather[${MAX_LINES}];
+
+vec2 splitPt(int i) {
+  vec4 v = u_pts[i >> 1];
+  vec2 q = (i & 1) == 0 ? v.xy : v.zw;
+  return vec2(q.x, q.y / u_aspect);
+}
+${SPLIT_DIST_GLSL}
+float splitSoftSide(int l, vec2 p) {
+  float dist = splitDist(l, p);
+  float f = u_feather[l];
+  return f > 1e-5 ? smoothstep(-0.5 * f, 0.5 * f, dist) : (dist >= 0.0 ? 1.0 : 0.0);
+}
+`
+
+/** Uploads split lines for SPLIT_GLSL (`u` resolves a uniform location of the bound program). */
+export function uploadSplitLines(
+  gl: WebGL2RenderingContext,
+  u: (name: string) => WebGLUniformLocation | null,
+  lines: readonly { points: readonly { x: number; y: number }[]; feather: number }[]
+): void {
+  const ls = lines.slice(0, MAX_LINES)
+  gl.uniform1i(u('u_lineCount'), ls.length)
+  if (!ls.length) return
+  const packed = packSplitLines(ls)
+  gl.uniform4fv(u('u_pts'), packed.pts)
+  gl.uniform1iv(u('u_lineStart'), packed.start)
+  gl.uniform1iv(u('u_lineLen'), packed.len)
+  gl.uniform1fv(u('u_feather'), new Float32Array(ls.map((l) => l.feather)))
+}
 
 export const VERT = /* glsl */ `#version 300 es
 uniform bool u_fbo;
@@ -132,10 +177,7 @@ uniform vec3 u_peakColor;
 uniform float u_peakThreshold;
 
 uniform float u_aspect;
-uniform int u_lineCount;
-uniform vec2 u_lineA[${MAX_LINES}];
-uniform vec2 u_lineB[${MAX_LINES}];
-uniform float u_feather[${MAX_LINES}];
+${SPLIT_GLSL}
 uniform int u_regionCount;
 uniform int u_regionMask[${MAX_REGIONS}];
 uniform float u_regionSlot[${MAX_REGIONS}];
@@ -149,12 +191,7 @@ vec3 stitched(vec2 uv) {
   vec2 p = vec2(uv.x, uv.y / u_aspect);
   for (int l = 0; l < ${MAX_LINES}; l++) {
     if (l >= u_lineCount) break;
-    vec2 a = vec2(u_lineA[l].x, u_lineA[l].y / u_aspect);
-    vec2 b = vec2(u_lineB[l].x, u_lineB[l].y / u_aspect);
-    vec2 d = b - a;
-    float dist = (d.x * (p.y - a.y) - d.y * (p.x - a.x)) / max(length(d), 1e-6);
-    float f = u_feather[l];
-    side[l] = f > 1e-5 ? smoothstep(-0.5 * f, 0.5 * f, dist) : (dist >= 0.0 ? 1.0 : 0.0);
+    side[l] = splitSoftSide(l, p);
   }
   vec3 acc = vec3(0.0);
   float wsum = 0.0;

@@ -13,11 +13,11 @@
 import type { Id, Project, Shot, Track } from '@shared/project'
 import { frameIndexAt, shotLength, shotStarts } from '@shared/project'
 import { splitAt } from '@shared/splits'
-import { regionPolygons } from '@/gl/math'
+import { linePoints, regionPolygons } from '@shared/splitGeometry'
 
+/** A split polyline (see shared/splitGeometry.ts). */
 export interface PlanLine {
-  a: { x: number; y: number }
-  b: { x: number; y: number }
+  points: { x: number; y: number }[]
   feather: number
 }
 
@@ -54,7 +54,7 @@ function fallbackLane(lanes: (Id | null)[]): number {
 export function positionStep(shot: Shot, shotIndex: number, inShot: number): Omit<PlanStep, 'start' | 'count'> {
   const lanes = shot.tracks.map((t) => assetAt(t, inShot))
   const split = splitAt(shot.splits, inShot)
-  const lines: PlanLine[] = split.lines.map((l) => ({ a: { ...l.a }, b: { ...l.b }, feather: l.feather }))
+  const lines: PlanLine[] = split.lines.map((l) => ({ points: linePoints(l).map((q) => ({ x: q.x, y: q.y })), feather: l.feather }))
   const regions: PlanStep['regions'] = []
   if (split.lines.length > 0 && Object.keys(split.regions).length > 0) {
     for (const r of regionPolygons(split.lines)) {

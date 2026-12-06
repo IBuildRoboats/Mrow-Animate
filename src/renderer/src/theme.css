@@ -1,24 +1,24 @@
-/* Studio Classic theme — dark graphite, single teal accent. All colors via tokens. */
+/* Studio Classic theme — warm graphite, single vibrant purple accent. All colors via tokens. */
 :root {
-  --bg: #121314;
-  --panel: #1b1c1f;
-  --panel-2: #222327;
-  --panel-3: #2a2b30;
-  --raised: #303137;
-  --border: #2e2f34;
-  --border-strong: #3a3b42;
-  --text: #d8d9dc;
-  --text-2: #a3a5ab;
-  --text-3: #6f7178;
-  --accent: #36c2b4;
-  --accent-2: #2a9d92;
-  --accent-soft: rgba(54, 194, 180, 0.16);
-  --accent-text: #0d1716;
+  --bg: #141211;
+  --panel: #1d1a18;
+  --panel-2: #24201e;
+  --panel-3: #2c2825;
+  --raised: #342f2b;
+  --border: #312c29;
+  --border-strong: #3e3833;
+  --text: #dcd7d3;
+  --text-2: #aaa29c;
+  --text-3: #766e68;
+  --accent: #9b5cff;
+  --accent-2: #7c3ee8;
+  --accent-soft: rgba(155, 92, 255, 0.18);
+  --accent-text: #ffffff;
   --danger: #e05a5a;
   --warn: #e0a03a;
   --ok: #5fc27a;
   --rec: #e5484d;
-  --playhead: #36c2b4;
+  --playhead: #9b5cff;
   --radius: 4px;
   --radius-lg: 6px;
   --font: 'Segoe UI', system-ui, -apple-system, 'Helvetica Neue', Arial, sans-serif;

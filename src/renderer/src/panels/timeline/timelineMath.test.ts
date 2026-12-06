@@ -1,7 +1,27 @@
 import { describe, expect, it } from 'vitest'
 import { newProject, newShot, newTrack } from '@shared/factory'
 import { shotStarts, type FrameAsset } from '@shared/project'
-import { buildLanes, dropIndex, indexStart, laneCountOf, presetShort, rulerStep, shotIndexAt, sliceVisible } from './timelineMath'
+import {
+  SCROLL_PAD,
+  TAIL_PX,
+  boundaryAtX,
+  buildLanes,
+  dropIndex,
+  frameAtX,
+  frameInShot,
+  frameToTime,
+  indexStart,
+  laneCountOf,
+  presetShort,
+  reachAfter,
+  rulerStep,
+  rulerTicks,
+  scrollExtent,
+  shotIndexAt,
+  sliceVisible,
+  timeToFrame,
+  visibleWindow
+} from './timelineMath'
 
 const asset = (id: string, preset: string | null): FrameAsset => ({
   id,
@@ -86,5 +106,68 @@ describe('timelineMath', () => {
     expect(rulerStep(6)).toBe(20)
     expect(presetShort('Key Light Warm')).toBe('KLW')
     expect(presetShort('Night Blue')).toBe('Night')
+  })
+
+  it('scroll extent covers the content, then keeps growing with how far the view has reached', () => {
+    // Nearly empty project: 5 frames at 38 px/frame.
+    expect(scrollExtent(5, 0, 38)).toBe(5 * 38 + TAIL_PX + SCROLL_PAD)
+    // Scrolled out to frame 500: there is always SCROLL_PAD more past it.
+    expect(scrollExtent(5, 500, 38)).toBe(500 * 38 + SCROLL_PAD)
+    // Long content wins over a small reach.
+    expect(scrollExtent(1000, 64, 10)).toBe(1000 * 10 + TAIL_PX + SCROLL_PAD)
+    // Reach is monotonic and quantized.
+    expect(reachAfter(0, 10)).toBe(64)
+    expect(reachAfter(128, 70)).toBe(128)
+    expect(reachAfter(128, 130)).toBe(192)
+  })
+
+  it('scrolling toward the right edge always leaves more timeline (feels endless)', () => {
+    const ppf = 38
+    const viewW = 1200
+    let reach = 0
+    let width = 0
+    for (let i = 0; i < 50; i++) {
+      width = scrollExtent(5, reach, ppf)
+      const maxScroll = width - viewW
+      // Scroll all the way right, then let the window update the reach.
+      reach = reachAfter(reach, visibleWindow(maxScroll, viewW, ppf).to)
+      expect(scrollExtent(5, reach, ppf)).toBeGreaterThan(width)
+    }
+    expect(width / ppf).toBeGreaterThan(1000)
+  })
+
+  it('converts x <-> frames without clamping to the content', () => {
+    expect(frameAtX(-5, 10)).toBe(0)
+    expect(frameAtX(9.9, 10)).toBe(0)
+    expect(frameAtX(5000, 10)).toBe(500)
+    expect(boundaryAtX(14, 10)).toBe(1)
+    expect(boundaryAtX(16, 10)).toBe(2)
+    expect(boundaryAtX(-3, 10)).toBe(0)
+    expect(timeToFrame(89 / 24, 24)).toBe(89)
+    expect(frameToTime(89, 24)).toBeCloseTo(89 / 24)
+    expect(timeToFrame(frameToTime(1234, 12.5), 12.5)).toBe(1234)
+  })
+
+  it('ruler ticks number frames 1-based per shot and keep going past the end', () => {
+    // Shots of 10 and 6 frames starting at 0 and 10.
+    const ticks = rulerTicks([0, 10], [10, 6], 0, 40, 5)
+    expect(ticks.map((t) => [t.frame, t.label, t.major])).toEqual([
+      [0, 1, true],
+      [4, 5, false],
+      [9, 10, false],
+      [10, 1, true],
+      [14, 5, false],
+      [19, 10, false],
+      [24, 15, false],
+      [29, 20, false],
+      [34, 25, false],
+      [39, 30, false]
+    ])
+    // Far past the content (visible range only).
+    const far = rulerTicks([0], [5], 480, 520, 20)
+    expect(far.map((t) => t.label)).toEqual([500, 520])
+    expect(rulerTicks([0], [5], 480, 520, 20).every((t) => t.frame >= 480 && t.frame <= 520)).toBe(true)
+    expect(frameInShot([0, 10], 12)).toEqual({ shotIndex: 1, number: 3 })
+    expect(frameInShot([0, 10], 99)).toEqual({ shotIndex: 1, number: 90 })
   })
 })

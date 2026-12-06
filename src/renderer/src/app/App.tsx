@@ -5,6 +5,7 @@ import { StartScreen } from './StartScreen'
 import { Editor } from './Editor'
 import { runDevScript } from './devAutomation'
 import { initLiveViewIdle } from '@/camera/liveViewIdle'
+import { initUnusedNames } from '@/state/unusedNames'
 
 if (window.mrow.dev) void runDevScript()
 
@@ -12,6 +13,8 @@ export function App(): ReactNode {
   const name = useProjectStore((s) => s.project?.name)
   // Live view inactivity shutoff: app-wide, so a pause survives closing / opening projects.
   useEffect(() => initLiveViewIdle(), [])
+  // Captured files: F… while used, U… while unused (app-wide, follows whichever project is open).
+  useEffect(() => initUnusedNames(), [])
   useEffect(() => {
     window.mrow.window.setTitle(name ? `${name} — Mrow Animate` : 'Mrow Animate')
   }, [name])

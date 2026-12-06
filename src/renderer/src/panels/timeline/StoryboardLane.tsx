@@ -1,6 +1,6 @@
-/** Storyboard pins lane (pins are positioned in seconds) and audio lanes. */
+/** Storyboard pins lane (pins are positioned in seconds). Audio lanes: AudioLane.tsx. */
 import { memo, useState, type ReactNode } from 'react'
-import type { AudioClip, AudioLane, FrameAsset, Id, StoryboardPin } from '@shared/project'
+import type { FrameAsset, Id, StoryboardPin } from '@shared/project'
 import { fileUrl, joinPath } from '@shared/ipc'
 import { cx } from '@/ui/primitives'
 import { fileStem, moveStoryboardPin } from '@/state/editOps'
@@ -71,28 +71,5 @@ export const StoryboardLane = memo(function StoryboardLane(p: {
   )
 })
 
-export const AudioLaneBody = memo(function AudioLaneBody(p: {
-  lane: AudioLane
-  clips: AudioClip[]
-  fps: number
-  ppf: number
-  width: number
-  height: number
-  tint: string
-}): ReactNode {
-  const pxPerSec = p.fps * p.ppf
-  return (
-    <div className={cx('tl-rowbody tl-alane', p.lane.muted && 'muted')} style={{ width: p.width, height: p.height }}>
-      {p.clips.map((c) => (
-        <div
-          key={c.id}
-          className="tl-clip"
-          style={{ left: c.start * pxPerSec, width: Math.max(4, c.duration * pxPerSec), ['--clip' as string]: p.tint }}
-          title={`${fileStem(c.file)} · ${c.start.toFixed(2)}s – ${(c.start + c.duration).toFixed(2)}s`}
-        >
-          <span>{fileStem(c.file)}</span>
-        </div>
-      ))}
-    </div>
-  )
-})
+// Audio lanes live in AudioLane.tsx (drops, clips, waveforms); re-exported here for Timeline.
+export { AudioLaneBody } from './AudioLane'

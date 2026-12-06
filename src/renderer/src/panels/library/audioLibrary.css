@@ -1,0 +1,87 @@
+/* Library > Audio. The panel's frame tools / grid / footer are hidden while this tab is open. */
+.lib.lib-audio > .lib-tools,
+.lib.lib-audio > .lib-import,
+.lib.lib-audio > .lib-scroll,
+.lib.lib-audio > .lib-foot {
+  display: none;
+}
+.alib {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.alib-import {
+  padding-top: 8px;
+}
+.alib-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 0 6px 8px;
+}
+.alib-item {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr) auto;
+  grid-template-rows: auto auto;
+  column-gap: 6px;
+  align-items: center;
+  padding: 5px 6px;
+  border: 1px solid transparent;
+  border-radius: var(--radius);
+  cursor: grab;
+  user-select: none;
+}
+.alib-item:hover {
+  background: var(--panel-2);
+}
+.alib-item.selected {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+}
+.alib-icon {
+  grid-row: 1 / span 2;
+  color: var(--accent);
+  font-size: 13px;
+  text-align: center;
+}
+.alib-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text);
+}
+.alib-dur {
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+}
+.alib-use {
+  grid-column: 2 / span 2;
+  font-size: 10px;
+  color: var(--text-2);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.alib-use.unused {
+  color: var(--text-3);
+  font-style: italic;
+}
+.alib-item.unused .alib-icon {
+  color: var(--text-3);
+}
+.alib-dropzone {
+  position: absolute;
+  inset: 4px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 2px dashed var(--accent);
+  border-radius: var(--radius-lg);
+  background: var(--accent-soft);
+  color: var(--text);
+  font-weight: 600;
+  pointer-events: none;
+  z-index: 5;
+}

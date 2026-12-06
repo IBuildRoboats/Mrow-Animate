@@ -15,7 +15,7 @@
  */
 import type { FrameAsset } from '@shared/project'
 import { fitLongEdge, type Rect } from './math'
-import { FINAL_FRAG, MAX_LAYERS, MAX_LINES, MAX_REGIONS, ONION_FRAG, VERT } from './shaders'
+import { FINAL_FRAG, MAX_LAYERS, MAX_LINES, MAX_REGIONS, ONION_FRAG, VERT, uploadSplitLines } from './shaders'
 import { LayerArray } from './layerArray'
 
 export const ONION_PROXY_EDGE = 1280
@@ -43,7 +43,8 @@ export interface FramesInput {
   assets: FrameAsset[]
   /** Aspect of the frame images (w/h). */
   aspect: number
-  lines: { a: { x: number; y: number }; b: { x: number; y: number }; feather: number }[]
+  /** Split polylines (see shared/splitGeometry.ts). */
+  lines: { points: { x: number; y: number }[]; feather: number }[]
   /** Regions to stitch: side mask (bit i = '+' of line i) and index into `assets`. */
   regions: { mask: number; asset: number }[]
 }
@@ -469,12 +470,7 @@ export class Compositor {
     const lines = fr.lines.slice(0, MAX_LINES)
     const regions = lines.length ? fr.regions.slice(0, MAX_REGIONS) : fr.regions.slice(0, 1)
     gl.uniform1f(this.u(p, 'u_aspect'), fr.aspect)
-    gl.uniform1i(this.u(p, 'u_lineCount'), lines.length)
-    if (lines.length) {
-      gl.uniform2fv(this.u(p, 'u_lineA'), new Float32Array(lines.flatMap((l) => [l.a.x, l.a.y])))
-      gl.uniform2fv(this.u(p, 'u_lineB'), new Float32Array(lines.flatMap((l) => [l.b.x, l.b.y])))
-      gl.uniform1fv(this.u(p, 'u_feather'), new Float32Array(lines.map((l) => l.feather)))
-    }
+    uploadSplitLines(gl, (name) => this.u(p, name), lines)
     gl.uniform1i(this.u(p, 'u_regionCount'), Math.max(1, regions.length))
     gl.uniform1iv(this.u(p, 'u_regionMask'), new Int32Array(regions.length ? regions.map((r) => r.mask) : [0]))
     gl.uniform1fv(

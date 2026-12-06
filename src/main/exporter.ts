@@ -22,7 +22,7 @@ interface Running {
 const jobs = new Map<number, Running>()
 let nextId = 1
 
-function ffmpegPath(): string {
+export function ffmpegPath(): string {
   const p = ffmpegStatic as unknown as string | null
   if (!p) throw new Error('ffmpeg is not available for this platform')
   // Packaged apps keep the binary outside the asar archive.
@@ -51,7 +51,7 @@ export function registerExportIpc(): void {
   })
 
   ipcMain.handle('export:begin', async (_e, job: EncodeJob) => {
-    const outDir = job.kind === 'mp4' || job.kind === 'prores' ? dirname(job.out) : job.out
+    const outDir = job.kind === 'mp4' || job.kind === 'prores' || job.kind === 'wav' ? dirname(job.out) : job.out
     await fs.mkdir(outDir, { recursive: true })
     const proc = spawn(ffmpegPath(), ffmpegArgs(job), { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true })
     const r: Running = { proc, job, stderr: '', exited: once(proc, 'exit').then(([code]) => code as number | null) }
@@ -109,7 +109,7 @@ function lastLines(s: string): string {
 
 /** Deletes what a cancelled job wrote. */
 async function removeOutputs(job: EncodeJob): Promise<void> {
-  if (job.kind === 'mp4' || job.kind === 'prores') {
+  if (job.kind === 'mp4' || job.kind === 'prores' || job.kind === 'wav') {
     await fs.rm(job.out, { force: true })
     return
   }

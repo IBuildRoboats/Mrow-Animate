@@ -7,9 +7,11 @@ import { create } from 'zustand'
 export interface Prefs {
   /** Turn camera live view off after this many seconds without activity. 0 = never. */
   liveViewShutoffSec: number
+  /** Library: show frames that are neither on the timeline nor pinned on the storyboard. */
+  showUnusedFrames: boolean
 }
 
-export const DEFAULT_PREFS: Prefs = { liveViewShutoffSec: 180 }
+export const DEFAULT_PREFS: Prefs = { liveViewShutoffSec: 180, showUnusedFrames: true }
 export const LIVE_VIEW_SHUTOFF_MAX = 3600
 
 const KEY = 'mrow.prefs'
@@ -22,7 +24,8 @@ export function sanitizePrefs(raw: unknown): Prefs {
     liveViewShutoffSec:
       typeof sec === 'number' && Number.isFinite(sec)
         ? Math.min(LIVE_VIEW_SHUTOFF_MAX, Math.max(0, Math.round(sec)))
-        : DEFAULT_PREFS.liveViewShutoffSec
+        : DEFAULT_PREFS.liveViewShutoffSec,
+    showUnusedFrames: typeof o.showUnusedFrames === 'boolean' ? o.showUnusedFrames : DEFAULT_PREFS.showUnusedFrames
   }
 }
 
@@ -50,7 +53,8 @@ interface PrefsState extends Prefs {
 export const usePrefsStore = create<PrefsState>((set, get) => ({
   ...load(),
   set: (patch) => {
-    const next = sanitizePrefs({ liveViewShutoffSec: get().liveViewShutoffSec, ...patch })
+    const cur = get()
+    const next = sanitizePrefs({ liveViewShutoffSec: cur.liveViewShutoffSec, showUnusedFrames: cur.showUnusedFrames, ...patch })
     set(next)
     save(next)
   }

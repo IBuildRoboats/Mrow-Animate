@@ -4,7 +4,7 @@
  */
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
-import { cx } from '@/ui/primitives'
+import { NumberStepper, cx } from '@/ui/primitives'
 import './menu.css'
 
 export type MenuItem =
@@ -124,7 +124,18 @@ export interface PromptRequest {
   /** Color choices shown under the input (e.g. marker colors). */
   colors?: string[]
   color?: string
-  onSubmit: (value: string, color?: string) => void
+  /** Extra integer field (e.g. a marker's frame), shown above the main input. */
+  number?: {
+    label: string
+    value: number
+    min?: number
+    max?: number
+    /** Live description of the current value, e.g. "Shot 2 · frame 5 · 00:00:03:12". */
+    describe?: (n: number) => string
+    /** Focus this field instead of the main input when the prompt opens. */
+    focus?: boolean
+  }
+  onSubmit: (value: string, color?: string, number?: number) => void
 }
 
 function Prompt(props: PromptRequest & { close: () => void }): ReactNode {
@@ -132,18 +143,39 @@ function Prompt(props: PromptRequest & { close: () => void }): ReactNode {
   const input = useRef<HTMLInputElement>(null)
   const [value, setValue] = useState(props.value)
   const [color, setColor] = useState(props.color)
+  const [num, setNum] = useState(props.number?.value ?? 0)
+  // The stepper commits on Enter / blur just before submit runs (same event), so read the latest value from a ref.
+  const numRef = useRef(num)
+  const setNumber = (n: number): void => {
+    numRef.current = n
+    setNum(n)
+  }
   const pos = useClampToViewport(ref, props.x, props.y)
   useDismiss(ref, props.close)
+  const focusNumber = !!props.number?.focus
   useEffect(() => {
-    input.current?.focus()
-    input.current?.select()
-  }, [])
+    const el = focusNumber ? ref.current?.querySelector<HTMLInputElement>('.cm-prompt-number input') : input.current
+    el?.focus()
+    el?.select()
+  }, [focusNumber])
   const submit = (): void => {
     props.close()
-    props.onSubmit(value, color)
+    props.onSubmit(value, color, props.number ? numRef.current : undefined)
   }
   return createPortal(
     <div ref={ref} className="cm cm-prompt" style={pos}>
+      {props.number && (
+        <div
+          className="cm-prompt-number"
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') submit()
+          }}
+        >
+          <label className="cm-prompt-label">{props.number.label}</label>
+          <NumberStepper value={num} min={props.number.min} max={props.number.max} onChange={setNumber} />
+          {props.number.describe && <span className="cm-prompt-hint">{props.number.describe(num)}</span>}
+        </div>
+      )}
       <label className="cm-prompt-label">{props.label}</label>
       <div className="cm-prompt-row">
         <input

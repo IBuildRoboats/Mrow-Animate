@@ -6,6 +6,7 @@ import { registerProjectIpc } from './project'
 import { BridgeManager } from './bridge'
 import { registerDevIpc } from './dev'
 import { killExports, registerExportIpc } from './exporter'
+import { registerAudioIpc } from './audio'
 
 protocol.registerSchemesAsPrivileged([
   {
@@ -70,6 +71,7 @@ app.whenReady().then(() => {
 
   registerProjectIpc()
   registerExportIpc()
+  registerAudioIpc()
 
   ipcMain.handle('dialog:pickFiles', async (_e, opts: { title: string; filters: Electron.FileFilter[]; multi: boolean }) => {
     const r = await dialog.showOpenDialog({

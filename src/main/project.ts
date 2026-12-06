@@ -1,8 +1,8 @@
 import { app, dialog, ipcMain, shell } from 'electron'
 import { promises as fs } from 'node:fs'
-import { basename, dirname, extname, join, relative } from 'node:path'
+import { basename, dirname, extname, isAbsolute, join, relative, resolve } from 'node:path'
 import { PROJECT_FILE, type Project } from '@shared/project'
-import type { OpenedProject } from '@shared/ipc'
+import type { OpenedProject, RenameResult } from '@shared/ipc'
 import { newProject, migrateProject } from '@shared/factory'
 
 const recentFile = (): string => join(app.getPath('userData'), 'recent.json')
@@ -97,6 +97,7 @@ export function registerProjectIpc(): void {
   ipcMain.handle('fs:ensureDir', (_e, absPath: string) => fs.mkdir(absPath, { recursive: true }))
   ipcMain.handle('fs:exists', (_e, absPath: string) => exists(absPath))
   ipcMain.handle('fs:reveal', (_e, absPath: string) => shell.showItemInFolder(absPath))
+  ipcMain.handle('fs:rename', (_e, projectDir: string, fromRel: string, toRel: string) => renameInProject(projectDir, fromRel, toRel))
   ipcMain.handle('fs:importFile', async (_e, projectDir: string, srcAbs: string, subdir: string) => {
     const destDir = join(projectDir, subdir)
     await fs.mkdir(destDir, { recursive: true })
@@ -107,6 +108,46 @@ export function registerProjectIpc(): void {
     await fs.copyFile(srcAbs, dest)
     return relative(projectDir, dest).replace(/\\/g, '/')
   })
+}
+
+/** Absolute path of a project-relative path; throws if it would leave the project folder (or is the folder itself). */
+function insideProject(projectDir: string, rel: string): string {
+  if (typeof rel !== 'string' || !rel || isAbsolute(rel)) throw new Error(`Not a project-relative path: ${rel}`)
+  const root = resolve(projectDir)
+  const abs = resolve(root, rel)
+  const r = relative(root, abs)
+  if (!r || r.startsWith('..') || isAbsolute(r)) throw new Error(`Path is outside the project folder: ${rel}`)
+  return abs
+}
+
+/**
+ * Renames a file inside the project folder without ever overwriting the target. Uses a hard link + unlink, which
+ * fails atomically when the target exists; drives without hard links (FAT/exFAT) fall back to check-then-rename.
+ */
+async function renameInProject(projectDir: string, fromRel: string, toRel: string): Promise<RenameResult> {
+  const from = insideProject(projectDir, fromRel)
+  const to = insideProject(projectDir, toRel)
+  if (from === to) return 'ok'
+  try {
+    await fs.link(from, to)
+  } catch (e) {
+    const code = (e as NodeJS.ErrnoException).code
+    if (code === 'EEXIST') return 'exists'
+    if (code === 'ENOENT') return (await exists(from)) ? Promise.reject(e) : 'missing'
+    // No hard links here: check, then rename (fs.rename would replace an existing target).
+    if (!(await exists(from))) return 'missing'
+    if (await exists(to)) return 'exists'
+    await fs.rename(from, to)
+    return 'ok'
+  }
+  try {
+    await fs.unlink(from)
+  } catch (e) {
+    // Source is locked (open elsewhere): undo the link so there aren't two names for one file.
+    await fs.unlink(to).catch(() => undefined)
+    throw e
+  }
+  return 'ok'
 }
 
 async function exists(p: string): Promise<boolean> {

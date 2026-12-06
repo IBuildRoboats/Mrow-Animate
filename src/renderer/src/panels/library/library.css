@@ -60,11 +60,20 @@
   flex: none;
   display: flex;
   overflow-x: auto;
+  overflow-y: hidden;
   border-bottom: 1px solid var(--border);
-  scrollbar-width: none;
 }
+/* Thin scrollbar that only shows on hover (wheel scrolls the strip sideways too). */
 .lib-tabs::-webkit-scrollbar {
-  display: none;
+  height: 3px;
+}
+.lib-tabs::-webkit-scrollbar-thumb {
+  background: transparent;
+  border: none;
+  border-radius: 2px;
+}
+.lib-tabs:hover::-webkit-scrollbar-thumb {
+  background: var(--text-3);
 }
 .lib-tabs button {
   flex: 1 0 auto;
@@ -88,8 +97,28 @@
 .lib-tools {
   flex: none;
   display: flex;
+  flex-wrap: wrap;
   gap: 6px;
   padding: 8px 8px 6px;
+}
+.lib-showunused {
+  flex: 1 0 100%;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+  cursor: pointer;
+  user-select: none;
+}
+.lib-showunused input {
+  margin: 0;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+.lib-showunused:hover {
+  color: var(--text);
 }
 .lib-filter {
   flex: 1;

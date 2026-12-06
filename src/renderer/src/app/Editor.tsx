@@ -12,6 +12,7 @@ import { useUiStore } from '@/state/uiStore'
 import { useHotkey } from './hotkeys'
 import { ExportDialog } from '@/export/ExportDialog'
 import { undo, redo, saveNow } from '@/state/projectStore'
+import '@/audio/audioPlayback'
 import './app.css'
 
 /** Studio Classic layout: library | viewer | inspector, timeline across the bottom. */

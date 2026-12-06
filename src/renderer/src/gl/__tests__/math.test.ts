@@ -53,15 +53,15 @@ describe('clipInfiniteLine', () => {
 
 describe('regionPolygons', () => {
   const lines = [
-    { a: { x: 0.55, y: 0 }, b: { x: 0.45, y: 1 } },
-    { a: { x: 0, y: 0.3 }, b: { x: 1, y: 0.7 } }
+    { points: [{ x: 0.55, y: 0 }, { x: 0.45, y: 1 }] },
+    { points: [{ x: 0, y: 0.3 }, { x: 1, y: 0.7 }] }
   ]
   it('produces keys consistent with regionKey', () => {
     const regions = regionPolygons(lines)
     expect(regions.length).toBe(4)
     for (const r of regions) {
-      expect(regionKey(lines as never, r.centroid)).toBe(r.key)
-      expect(pointInPolygon(r.poly, r.centroid)).toBe(true)
+      expect(regionKey(lines, r.centroid)).toBe(r.key)
+      expect(pointInPolygon(r.polys[0], r.centroid)).toBe(true)
     }
     const total = regions.reduce((s, r) => s + r.area, 0)
     close(total, 1)
@@ -106,7 +106,7 @@ describe('signedDistanceWidths', () => {
     const d = signedDistanceWidths(a, b, { x: 0.4, y: 0.5 }, 1.5)
     expect(d).toBeGreaterThan(0)
     close(d, 0.1)
-    expect(regionKey([{ id: '', a, b, feather: 0 }], { x: 0.4, y: 0.5 })).toBe('+')
+    expect(regionKey([{ points: [a, b] }], { x: 0.4, y: 0.5 })).toBe('+')
   })
 })
 

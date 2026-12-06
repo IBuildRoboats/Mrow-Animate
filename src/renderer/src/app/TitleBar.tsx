@@ -24,9 +24,6 @@ export function TitleBar(): ReactNode {
         <span className="dim titlebar-save">{saving ? 'saving…' : dirty ? 'unsaved' : 'saved'}</span>
       </div>
       <div className="titlebar-right">
-        <Button size="sm" onClick={() => useUiStore.getState().set({ exportOpen: true })} title="Export video, image sequence or per-track files (Ctrl+E)">
-          Export…
-        </Button>
         <CameraStatus />
         <NumberCombo
           value={project.fps}
@@ -37,16 +34,19 @@ export function TitleBar(): ReactNode {
           onChange={setFps}
           title="Frame rate: type any value (1–120) or pick one. Timing stays in sync (holds are rescaled)."
         />
+        <Button size="md" onClick={() => useUiStore.getState().set({ exportOpen: true })} title="Export video, image sequence or per-track files (Ctrl+E)">
+          Export…
+        </Button>
         <Button
-          size="sm"
+          size="md"
           variant="ghost"
-          title="Close project"
+          title="Save and go back to the home screen"
           onClick={async () => {
             await saveNow()
             close()
           }}
         >
-          Close
+          Home
         </Button>
       </div>
     </header>

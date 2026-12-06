@@ -45,12 +45,23 @@ export const MarkerLines = memo(function MarkerLines(p: {
   fps: number
   ppf: number
   drag: MarkerDrag | null
+  /** Text for the frame readout shown on the line of the marker being dragged. */
+  readout?: (frame: number) => string
 }): ReactNode {
   return (
     <>
       {p.markers.map((m) => {
-        const t = p.drag?.id === m.id ? p.drag.time : m.time
-        return <div key={m.id} className="tl-mline" style={{ left: HEADER_W + t * p.fps * p.ppf, background: m.color }} />
+        const dragging = p.drag?.id === m.id && p.drag.moved
+        const x = dragging ? p.drag!.frame * p.ppf : m.time * p.fps * p.ppf
+        return (
+          <div key={m.id} className={dragging ? 'tl-mline dragging' : 'tl-mline'} style={{ left: HEADER_W + x, background: m.color }}>
+            {dragging && p.readout && (
+              <span className="tl-mline-tag" style={{ ['--mc' as string]: m.color }}>
+                {p.readout(p.drag!.frame)}
+              </span>
+            )}
+          </div>
+        )
       })}
     </>
   )

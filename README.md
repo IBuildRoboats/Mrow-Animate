@@ -45,7 +45,7 @@ Click the camera pill in the title bar to pick and connect a camera.
 | Space | Play / pause |
 | 0 / Numpad 0 | Short play (last N frames → live) |
 | ← / → | Step frame · Shift+←/→ jump shot · Home / End |
-| O | Onion skin on/off |
+| O or Right Shift (tap) | Onion skin on/off |
 | F or Numpad . (hold) | Flip through onion frames |
 | T | Live ↔ toggle view |
 | G | Rule of thirds |
@@ -55,7 +55,7 @@ Click the camera pill in the title bar to pick and connect a camera.
 | Shift+click on live view | Autofocus on that point |
 | + / − | Hold of selected frames |
 | I | Insert next capture before the selected frame |
-| Delete | Remove selected frames from the track (files stay in the library) |
+| Delete | Remove selected frames from the track (files stay in the library). Deleting the frame you're looking at goes back to live view, and the next capture fills its place |
 | Ctrl+D | Duplicate frames · Ctrl+Z / Ctrl+Shift+Z undo / redo |
 | Esc | Stop / clear selection, insert point, retake |
 
@@ -70,6 +70,21 @@ Click the camera pill in the title bar to pick and connect a camera.
 
 Sizes: camera size, 4K, HD or 1280 wide (aspect kept). RAW captures export from their 1920px previews.
 Encoding uses the bundled ffmpeg (`ffmpeg-static`).
+
+### Audio
+
+- **Library > Audio**: click **Import audio…** or drop files from Explorer onto the tab. WAV, MP3, M4A/AAC,
+  FLAC, OGG/Opus, AIFF, and video files (MP4, MOV, MKV, WebM, AVI: their first audio track) all work.
+  Files are copied into the project's `Audio/` folder; anything the app can't play directly (video files,
+  AIFF, unusual codecs) is converted to WAV there. WAV gives the most exact lip sync.
+- **Placing**: drag a file from the Audio tab (or straight from Explorer) onto an audio lane. The clip starts
+  on the frame under the cursor and is always the file's full length: add frames to fit it, clips can't
+  be moved or trimmed. If that spot is taken, the clip goes on the next free lane below, or a new lane.
+  Right-click a clip (or select it and press Delete) to remove it.
+- **Playback**: the unmuted lanes play in sync with the picture (loops and short play too).
+- **Export**: MP4 gets AAC (256 kb/s) and MOV gets PCM audio, mixed from the unmuted lanes and cut or padded
+  to exactly the video's length. A single-shot export uses the audio under that shot. Image sequences have no
+  sound; the per-track export writes the mix as `Audio.wav` next to the sequences.
 
 ## Timeline and splits
 

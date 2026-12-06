@@ -6,7 +6,7 @@ import { getProjectDir } from '@/state/projectStore'
 import { useUiStore, toast } from '@/state/uiStore'
 import { Button, Segmented, Select, cx } from '@/ui/primitives'
 import { buildPlan, laneCount, planLength } from './plan'
-import { firstAsset, isRawAsset, outputSize, runExport, type ExportMode, type ExportOptions, type ExportProgress, type ExportQuality } from './runExport'
+import { exportAudioMix, firstAsset, isRawAsset, outputSize, runExport, type ExportMode, type ExportOptions, type ExportProgress, type ExportQuality } from './runExport'
 import './export.css'
 
 const MODES: { value: ExportMode; label: string; title: string }[] = [
@@ -48,6 +48,7 @@ function ExportDialogBody(props: { close: () => void }): ReactNode {
   const steps = useMemo(() => buildPlan(p, range), [p, rangeKind, activeShotIndex]) // eslint-disable-line react-hooks/exhaustive-deps
   const frames = planLength(steps)
   const lanes = laneCount(p, range)
+  const audioClips = useMemo(() => exportAudioMix(p, range, frames).inputs.length, [p, rangeKind, activeShotIndex, frames]) // eslint-disable-line react-hooks/exhaustive-deps
   const sizeValue: 'source' | number = size === 'source' ? 'source' : Number(size)
   const dims = outputSize(p, steps, sizeValue)
   const src = firstAsset(p, steps)
@@ -204,6 +205,15 @@ function ExportDialogBody(props: { close: () => void }): ReactNode {
 
           {hasRaw && Math.max(dims.w, dims.h) > 1920 && (
             <div className="ex-warn">Some frames are RAW: they export from their 1920px previews, so they'll be softer at this size.</div>
+          )}
+          {audioClips > 0 && (
+            <div className="ex-note">
+              {mode === 'video'
+                ? `Sound: ${audioClips} clip${audioClips === 1 ? '' : 's'} from the unmuted audio lanes, mixed to ${videoFormat === 'mp4' ? 'AAC' : 'PCM'} and cut to the video's length.`
+                : mode === 'tracks'
+                  ? 'Sound: the unmuted audio lanes are mixed into Audio.wav next to the sequences.'
+                  : 'Image sequences have no sound (export a video or per-track sequences to get the audio).'}
+            </div>
           )}
           {mode === 'tracks' && (
             <div className="ex-note">

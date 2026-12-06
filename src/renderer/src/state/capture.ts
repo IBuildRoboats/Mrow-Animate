@@ -47,8 +47,12 @@ async function nextCounter(projectDir: string, dir: string): Promise<number> {
   const project = getProject()
   let n = Math.max(project.captureCounter, usedCounters.get(projectDir) ?? 0) + 1
   for (let tries = 0; tries < 50; tries++) {
-    const base = `${dir}/${frameBaseName(n)}`
-    const hits = await Promise.all(ORIGINAL_EXTS.map((e) => window.mrow.fs.exists(base + e).catch(() => false)))
+    // Unused frames are renamed F… → U… (see unusedNames.ts): either name means the counter is taken.
+    const stem = frameBaseName(n)
+    const bases = [`${dir}/${stem}`, `${dir}/U${stem.slice(1)}`]
+    const hits = await Promise.all(
+      bases.flatMap((base) => ORIGINAL_EXTS.map((e) => window.mrow.fs.exists(base + e).catch(() => false)))
+    )
     if (!hits.some(Boolean)) break
     n++
   }

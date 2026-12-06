@@ -100,10 +100,36 @@ describe('deleteFrames', () => {
   })
 
   it('keeps the insert point attached to the frame it precedes', () => {
-    useProjectStore.setState((s) => ({ project: { ...s.project!, session: { ...s.project!.session, insertIndex: 3 } } }))
+    useProjectStore.setState((s) => ({ project: { ...s.project!, session: { ...s.project!.session, insertIndex: 3, playhead: 4 } } }))
     deleteFrames(['f-a1'])
     expect(getProject().session.insertIndex).toBe(2) // still before a4
     expect(ids([0, 0])[2]).toBe('f-a4')
+  })
+
+  it('deleting the frame being viewed goes to live view and retakes into its slot', () => {
+    useProjectStore.setState((s) => ({ project: { ...s.project!, session: { ...s.project!.session, playhead: 2 } } }))
+    useUiStore.getState().set({ viewMode: 'frame' })
+    deleteFrames(['f-a3'])
+    expect(ids([0, 0])).toEqual(['f-a1', 'f-a2', 'f-a4', 'f-a5'])
+    expect(getProject().session.insertIndex).toBe(2) // next capture lands where a3 was
+    expect(getProject().session.playhead).toBe(2)
+    expect(useUiStore.getState().viewMode).toBe('live')
+  })
+
+  it('deleting the last viewed frame appends the retake', () => {
+    useProjectStore.setState((s) => ({ project: { ...s.project!, session: { ...s.project!.session, playhead: 4 } } }))
+    useUiStore.getState().set({ viewMode: 'frame' })
+    deleteFrames(['f-a5'])
+    expect(getProject().session.insertIndex).toBeNull()
+    expect(useUiStore.getState().viewMode).toBe('live')
+  })
+
+  it('deleting a frame that is not being viewed leaves the view alone', () => {
+    useProjectStore.setState((s) => ({ project: { ...s.project!, session: { ...s.project!.session, playhead: 0 } } }))
+    useUiStore.getState().set({ viewMode: 'frame' })
+    deleteFrames(['f-a3'])
+    expect(useUiStore.getState().viewMode).toBe('frame')
+    expect(getProject().session.insertIndex).toBeNull()
   })
 
   it('skips locked tracks', () => {

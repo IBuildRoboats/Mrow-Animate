@@ -15,7 +15,7 @@ function project(): Project {
   return p
 }
 
-const LINE = { id: 'l', a: { x: 0.5, y: 0 }, b: { x: 0.5, y: 1 }, feather: 0.02 }
+const LINE = { id: 'l', points: [{ x: 0.5, y: 0 }, { x: 0.5, y: 1 }], feather: 0.02 }
 
 describe('buildPlan', () => {
   it('merges holds and picks Track 1 without splits', () => {
@@ -38,6 +38,19 @@ describe('buildPlan', () => {
     // Frame 2: Track 2 has nothing -> both regions show Track 1 -> plain frame.
     expect(steps[1].lines).toHaveLength(0)
     expect(steps[1].regions).toEqual([{ mask: 0, lane: 0 }])
+  })
+
+  it('carries bent (polyline) split lines through to the renderer', () => {
+    const p = project()
+    const s = p.shots[0]
+    const bent = { id: 'v', points: [{ x: 0.3, y: 0 }, { x: 0.5, y: 0.8 }, { x: 0.7, y: 0 }], feather: 0 }
+    s.splits = [{ frame: 0, lines: [bent], regions: { '+': s.tracks[0].id, '-': s.tracks[1].id } }]
+    const steps = buildPlan(p)
+    expect(steps[0].lines).toEqual([{ points: bent.points, feather: 0 }])
+    expect(steps[0].regions.map((r) => [r.mask, r.lane]).sort()).toEqual([
+      [0, 1],
+      [1, 0]
+    ])
   })
 
   it('uses a later track when Track 1 is hidden, black where nothing exists', () => {

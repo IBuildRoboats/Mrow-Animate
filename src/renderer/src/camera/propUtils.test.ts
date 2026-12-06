@@ -184,5 +184,19 @@ describe('parseBattery', () => {
     expect(parseBattery(undefined)).toBeNull()
     expect(parseBattery('')).toBeNull()
     expect(parseBattery('Undefined')).toBeNull()
+    // libgphoto2's Canon EOS battery text for codes it doesn't know, and its divide-by-zero fallback.
+    expect(parseBattery('Unknown value')).toBeNull()
+    expect(parseBattery('Unknown')).toBeNull()
+    expect(parseBattery('broken')).toBeNull()
+  })
+  it('reads the coarse Canon EOS levels the gphoto2 bridge reports', () => {
+    expect(parseBattery('100%')).toMatchObject({ level: 100, status: 'ok' })
+    expect(parseBattery('75%')).toMatchObject({ level: 75, status: 'ok' })
+    expect(parseBattery('50%')).toMatchObject({ level: 50, status: 'ok' })
+    expect(parseBattery('25%')).toMatchObject({ level: 25, status: 'low' })
+    expect(parseBattery('Low')).toEqual({ level: 10, ac: false, text: 'Low', status: 'critical' })
+    // Generic PTP 0..3 enum scaled by 33 in libgphoto2.
+    expect(parseBattery('99%')).toMatchObject({ level: 99, status: 'ok' })
+    expect(parseBattery('0%')).toMatchObject({ level: 0, status: 'critical' })
   })
 })

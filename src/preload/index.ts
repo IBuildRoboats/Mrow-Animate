@@ -1,4 +1,4 @@
-import { contextBridge, ipcRenderer } from 'electron'
+import { contextBridge, ipcRenderer, webUtils } from 'electron'
 import type { BridgeStatus, MrowApi } from '@shared/ipc'
 
 const api: MrowApi = {
@@ -14,7 +14,19 @@ const api: MrowApi = {
     ensureDir: (absPath) => ipcRenderer.invoke('fs:ensureDir', absPath),
     importFile: (projectDir, srcAbs, subdir) => ipcRenderer.invoke('fs:importFile', projectDir, srcAbs, subdir),
     exists: (absPath) => ipcRenderer.invoke('fs:exists', absPath),
-    reveal: (absPath) => ipcRenderer.invoke('fs:reveal', absPath)
+    reveal: (absPath) => ipcRenderer.invoke('fs:reveal', absPath),
+    rename: (projectDir, fromRel, toRel) => ipcRenderer.invoke('fs:rename', projectDir, fromRel, toRel),
+    pathForFile: (file) => {
+      try {
+        return webUtils.getPathForFile(file)
+      } catch {
+        return ''
+      }
+    }
+  },
+  audio: {
+    import: (projectDir, srcAbs) => ipcRenderer.invoke('audio:import', projectDir, srcAbs),
+    transcode: (projectDir, file) => ipcRenderer.invoke('audio:transcode', projectDir, file)
   },
   dialog: {
     pickFiles: (opts) => ipcRenderer.invoke('dialog:pickFiles', opts)

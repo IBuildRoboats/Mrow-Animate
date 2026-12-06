@@ -3,7 +3,7 @@
   height: 100%;
   display: grid;
   place-items: center;
-  background: radial-gradient(ellipse at 50% 30%, #1d2224 0%, var(--bg) 60%);
+  background: radial-gradient(ellipse at 50% 30%, #221c26 0%, var(--bg) 60%);
 }
 .start-card {
   width: 520px;

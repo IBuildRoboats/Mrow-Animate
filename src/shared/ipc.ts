@@ -15,6 +15,18 @@ export interface OpenedProject {
   project: Project
 }
 
+export type AudioImportResult =
+  | {
+      ok: true
+      /** Project-relative path of the playable copy (under Audio/). */
+      file: string
+      /** Duration reported by ffmpeg, seconds (the renderer replaces it with the decoded length). */
+      duration: number
+      /** Converted to WAV (video container or a codec Chromium can't play). */
+      transcoded: boolean
+    }
+  | { ok: false; error: string }
+
 export interface BridgeConnection {
   port: number
   token: string
@@ -25,6 +37,8 @@ export interface BridgeStatus {
   message?: string
   connection?: BridgeConnection
 }
+
+export type RenameResult = 'ok' | 'missing' | 'exists'
 
 /** API exposed on `window.mrow` by the preload script. */
 export interface MrowApi {
@@ -46,6 +60,19 @@ export interface MrowApi {
     exists(absPath: string): Promise<boolean>
     /** Opens the folder in Explorer/Finder. */
     reveal(absPath: string): Promise<void>
+    /**
+     * Renames a file inside the project folder (both paths relative to it). Never overwrites: 'exists' when the
+     * target is already there, 'missing' when the source isn't. Rejects paths that leave the project folder.
+     */
+    rename(projectDir: string, fromRel: string, toRel: string): Promise<RenameResult>
+    /** Absolute path of a File dropped from Explorer ('' if it has none). */
+    pathForFile(file: File): string
+  }
+  audio: {
+    /** Copies (or converts to WAV) a sound / video file into the project's Audio/ folder. */
+    import(projectDir: string, srcAbs: string): Promise<AudioImportResult>
+    /** Converts an imported file the renderer couldn't decode to WAV, replacing it. */
+    transcode(projectDir: string, file: string): Promise<AudioImportResult>
   }
   dialog: {
     pickFiles(opts: { title: string; filters: { name: string; extensions: string[] }[]; multi: boolean }): Promise<string[]>

@@ -1,0 +1,57 @@
+/* Audio lanes: real waveforms, drop preview, focused (selected) clip. */
+.tl-clip.tl-aclip {
+  background: color-mix(in srgb, var(--clip) 22%, transparent);
+  cursor: default;
+  outline: none;
+}
+.tl-clip.tl-aclip:hover {
+  background: color-mix(in srgb, var(--clip) 30%, transparent);
+}
+.tl-clip.tl-aclip:focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+.tl-clip.tl-aclip span {
+  z-index: 1;
+}
+.tl-clip-wave {
+  position: absolute;
+  top: 3px;
+  pointer-events: none;
+}
+.tl-alane-drop {
+  background: color-mix(in srgb, var(--accent) 8%, var(--bg));
+}
+.tl-adrop {
+  position: absolute;
+  top: 3px;
+  bottom: 3px;
+  border: 1px dashed var(--accent);
+  border-radius: 4px;
+  background: var(--accent-soft);
+  pointer-events: none;
+  z-index: 3;
+}
+.tl-adrop span,
+.tl-adrop-line span {
+  position: absolute;
+  left: 4px;
+  top: 1px;
+  font-size: 10px;
+  color: var(--accent-text);
+  white-space: nowrap;
+}
+.tl-adrop-line {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  background: var(--accent);
+  pointer-events: none;
+  z-index: 3;
+}
+.tl-adrop-line span {
+  left: 6px;
+  top: 8px;
+  color: var(--accent);
+}

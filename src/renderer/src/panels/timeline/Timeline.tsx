@@ -54,13 +54,19 @@ import {
   PPF_MAX,
   PPF_MIN,
   SB_LANE_H,
-  TAIL_PX,
   VIDEO_LANE_H,
   buildLanes,
   clampPpf,
   dropIndex,
+  frameAtX,
+  frameInShot,
+  frameReadout,
+  frameToTime,
   indexStart,
+  reachAfter,
+  scrollExtent,
   shotIndexAt,
+  timeToFrame,
   visibleWindow
 } from './timelineMath'
 import './timeline.css'
@@ -71,6 +77,13 @@ const AUDIO_TINTS = ['#4f9a6a', '#8a6ac0', '#c0806a', '#5b8ee6']
 /** Null-safe project selector (the store briefly has no project while closing). */
 function useP<T>(sel: (p: Project) => T, fallback: T): T {
   return useProjectStore((s) => (s.project ? sel(s.project) : fallback))
+}
+
+/** Move the playhead (anywhere, also past the last frame) and show what's there. */
+function goToFrame(frame: number): void {
+  if (isPlaying()) stop()
+  setPlayhead(frame)
+  showPlayhead()
 }
 
 interface DropState {
@@ -100,6 +113,8 @@ export function Timeline(): ReactNode {
   const [ppf, setPpf] = useState(PPF_DEFAULT)
   const [snap, setSnap] = useState(true)
   const [win, setWin] = useState({ from: 0, to: 400 })
+  /** Furthest frame the view has shown: the scrollable area always extends past it (endless timeline). */
+  const [reach, setReach] = useState(0)
   const [drop, setDrop] = useState<DropState | null>(null)
   const [markerDrag, setMarkerDrag] = useState<MarkerDrag | null>(null)
   const [renamingShot, setRenamingShot] = useState<Id | null>(null)
@@ -119,7 +134,16 @@ export function Timeline(): ReactNode {
   const starts = useMemo(() => shotStarts({ shots } as Project), [shots])
   const total = useMemo(() => shots.reduce((a, s) => a + shotLength(s), 0), [shots])
   const lanes = useMemo(() => buildLanes(shots, assets, starts), [shots, assets, starts])
-  const contentW = total * ppf + TAIL_PX
+  // Furthest thing on the timeline (frames, markers, pins, audio), in frames.
+  const extentFrames = useMemo(() => {
+    let far = total
+    for (const m of markers) far = Math.max(far, Math.ceil(m.time * fps) + 1)
+    for (const pin of pins) far = Math.max(far, Math.ceil(pin.time * fps) + 1)
+    for (const c of audioClips) far = Math.max(far, Math.ceil((c.start + c.duration) * fps))
+    return far
+  }, [total, markers, pins, audioClips, fps])
+  /** Width of every lane body: content or how far you've scrolled, plus empty timeline (keeps growing). */
+  const contentW = scrollExtent(extentFrames, reach, ppf)
   const laneTops = useMemo(() => lanes.map((_, i) => i * VIDEO_LANE_H), [lanes])
   const sbTop = lanes.length * VIDEO_LANE_H
   const lanesH = sbTop + SB_LANE_H + audioLanes.length * AUDIO_LANE_H
@@ -152,16 +176,37 @@ export function Timeline(): ReactNode {
     if (!el) return
     const next = visibleWindow(el.scrollLeft, el.clientWidth, ppfRef.current)
     setWin((prev) => (prev.from === next.from && prev.to === next.to ? prev : next))
+    // Scrolling toward the end extends the timeline (the pad past `reach` is always scrollable).
+    setReach((prev) => reachAfter(prev, next.to))
   }, [])
 
   useLayoutEffect(() => {
     const el = scrollRef.current
     if (el && pendingScroll.current != null) {
-      el.scrollLeft = Math.max(0, pendingScroll.current)
-      pendingScroll.current = null
+      const target = Math.max(0, pendingScroll.current)
+      if (target + el.clientWidth > el.scrollWidth) {
+        // Not long enough yet at this zoom: grow first, this effect runs again with the new reach.
+        setReach((prev) => reachAfter(prev, Math.ceil((target + el.clientWidth) / ppfRef.current)))
+      } else {
+        el.scrollLeft = target
+        pendingScroll.current = null
+      }
     }
     updateWindow()
-  }, [ppf, updateWindow])
+  }, [ppf, reach, updateWindow])
+
+  /** Scroll to `left`, first growing the timeline if it isn't that long yet (applied after the re-render). */
+  const scrollToLeft = useCallback((left: number) => {
+    const el = scrollRef.current
+    if (!el) return
+    const target = Math.max(0, left)
+    if (target + el.clientWidth <= el.scrollWidth) {
+      el.scrollLeft = target
+      return
+    }
+    pendingScroll.current = target
+    setReach((prev) => reachAfter(prev, Math.ceil((target + el.clientWidth) / ppfRef.current)))
+  }, [])
 
   useEffect(() => {
     const el = scrollRef.current
@@ -209,9 +254,9 @@ export function Timeline(): ReactNode {
   useLayoutEffect(() => {
     const el = scrollRef.current
     const ph = useProjectStore.getState().project?.session.playhead ?? 0
-    if (el) el.scrollLeft = Math.max(0, ph * ppfRef.current - (el.clientWidth - HEADER_W) * 0.4)
+    if (el) scrollToLeft(ph * ppfRef.current - (el.clientWidth - HEADER_W) * 0.4)
     updateWindow()
-  }, [updateWindow])
+  }, [updateWindow, scrollToLeft])
 
   // Keep the playhead visible (playback, capture, stepping).
   useEffect(
@@ -224,9 +269,9 @@ export function Timeline(): ReactNode {
         const x = HEADER_W + (ph + 0.5) * ppfRef.current
         const left = el.scrollLeft + HEADER_W + 8
         const right = el.scrollLeft + el.clientWidth - 24
-        if (x < left || x > right) el.scrollLeft = Math.max(0, x - HEADER_W - (el.clientWidth - HEADER_W) * 0.15)
+        if (x < left || x > right) scrollToLeft(x - HEADER_W - (el.clientWidth - HEADER_W) * 0.15)
       }),
-    []
+    [scrollToLeft]
   )
 
   // ------------------------------------------------------------ drop targets
@@ -399,7 +444,7 @@ export function Timeline(): ReactNode {
 
       laneClick(laneIndex, e) {
         const r = e.currentTarget.getBoundingClientRect()
-        const f = Math.floor((e.clientX - r.left) / ppfRef.current)
+        const f = frameAtX(e.clientX - r.left, ppfRef.current)
         useUiStore.getState().set({ selection: [] })
         // Clicking a lane makes its track the working track (in the shot under the click).
         const p = getProject()
@@ -494,19 +539,40 @@ export function Timeline(): ReactNode {
     [openMenu, shots.length]
   )
 
+  /**
+   * New marker (defaults to the playhead frame) or edit an existing one. The frame field is the 1-based
+   * project frame, same as the ruler's numbering in a single-shot project (the hint names the shot otherwise).
+   */
   const askMarker = useCallback(
     (x: number, y: number, m?: Marker) => {
       const p = getProject()
+      const st = shotStarts(p)
+      const frame0 = m ? timeToFrame(m.time, p.fps) : p.session.playhead
       ask({
         x,
         y,
-        label: m ? 'Marker label' : `New marker at ${formatTimecode(p.session.playhead, p.fps)}`,
+        label: 'Label',
         value: m?.label ?? `M${p.markers.length + 1}`,
         colors: MARKER_COLORS,
         color: m?.color ?? MARKER_COLORS[p.markers.length % MARKER_COLORS.length],
-        onSubmit: (label, color) => {
-          if (m) updateMarker(m.id, { label, color })
-          else addMarker(getProject().session.playhead / getProject().fps, label, color)
+        number: {
+          label: m ? 'Frame' : 'New marker at frame',
+          value: frame0 + 1,
+          min: 1,
+          max: 999999,
+          focus: !m,
+          describe: (n) => {
+            const f = n - 1
+            const { shotIndex, number } = frameInShot(st, f)
+            const where = p.shots.length > 1 ? `${p.shots[shotIndex]?.name ?? `Shot ${shotIndex + 1}`} · frame ${number} · ` : ''
+            return `${where}${formatTimecode(f, p.fps)}${f === p.session.playhead ? ' (playhead)' : ''}`
+          }
+        },
+        onSubmit: (label, color, n) => {
+          const fps = getProject().fps
+          const time = frameToTime(Math.max(1, Math.round(n ?? frame0 + 1)) - 1, fps)
+          if (m) updateMarker(m.id, { label, color, time })
+          else addMarker(time, label, color)
         }
       })
     },
@@ -517,10 +583,10 @@ export function Timeline(): ReactNode {
     (m: Marker, e: React.MouseEvent) => {
       const { clientX, clientY } = e
       openMenu(e, [
-        { heading: m.label },
-        { label: 'Rename…', onSelect: () => askMarker(clientX, clientY, m) },
-        { label: 'Move to playhead', onSelect: () => updateMarker(m.id, { time: getProject().session.playhead / getProject().fps }) },
-        { label: 'Go to marker', onSelect: () => setPlayhead(Math.round(m.time * getProject().fps)) },
+        { heading: `${m.label} · frame ${timeToFrame(m.time, getProject().fps) + 1}` },
+        { label: 'Edit…', hint: 'double-click', onSelect: () => askMarker(clientX, clientY, m) },
+        { label: 'Move to playhead', onSelect: () => updateMarker(m.id, { time: frameToTime(getProject().session.playhead, getProject().fps) }) },
+        { label: 'Go to marker', onSelect: () => goToFrame(timeToFrame(m.time, getProject().fps)) },
         { separator: true },
         ...MARKER_COLORS.map((c): MenuItem => ({ label: 'Color', color: c, checked: c === m.color, onSelect: () => updateMarker(m.id, { color: c }) })),
         { separator: true },
@@ -530,12 +596,17 @@ export function Timeline(): ReactNode {
     [openMenu, askMarker]
   )
 
+  /** Live drag state while moving; one `updateMarker` (one undo step) on release. A click goes to the marker. */
   const onMarkerDrag = useCallback((d: MarkerDrag | null, commit: boolean) => {
     if (commit && d) {
-      updateMarker(d.id, { time: d.time })
       setMarkerDrag(null)
+      if (d.moved) updateMarker(d.id, { time: frameToTime(d.frame, getProject().fps) })
+      else goToFrame(d.frame)
     } else setMarkerDrag(d)
   }, [])
+
+  const onMarkerEdit = useCallback((m: Marker, e: React.MouseEvent) => askMarker(e.clientX, e.clientY + 8, m), [askMarker])
+  const markerReadout = useCallback((frame: number) => `frame ${frameReadout(starts, frame)}`, [starts])
 
   const onPinMenu = useCallback(
     (pin: StoryboardPin, e: React.MouseEvent) =>
@@ -567,6 +638,14 @@ export function Timeline(): ReactNode {
   useHotkey('NumpadAdd', 'Increase hold', () => changeHold(sel(), 1), true)
   useHotkey('Minus', 'Decrease hold', () => changeHold(sel(), -1), true)
   useHotkey('NumpadSubtract', 'Decrease hold', () => changeHold(sel(), -1), true)
+  useHotkey('M', 'Add marker… (at the playhead, or type a frame)', () => {
+    const el = scrollRef.current
+    if (!el) return
+    const r = el.getBoundingClientRect()
+    const ph = getProject().session.playhead
+    const x = r.left + HEADER_W + ph * ppfRef.current - el.scrollLeft
+    askMarker(Math.max(r.left + HEADER_W, Math.min(x, r.right - 240)), r.top + 8)
+  })
   useHotkey('KeyI', 'Insert next capture before selected frame', () => {
     const p = getProject()
     const loc = sel()[0] ? locateFrame(p, sel()[0]) : null
@@ -614,7 +693,7 @@ export function Timeline(): ReactNode {
           </Button>
         </div>
         <label className="tl-snap">
-          Snap <Toggle checked={snap} onChange={setSnap} title="Snap markers / storyboard pins to frames" />
+          Snap <Toggle checked={snap} onChange={setSnap} title="Snap storyboard pins to frames (markers always sit on frames)" />
         </label>
         <div className="tl-spacer" />
         <Counter shots={shots} starts={starts} fps={fps} />
@@ -642,7 +721,7 @@ export function Timeline(): ReactNode {
             const r = e.currentTarget.getBoundingClientRect()
             askMarker(r.left - 120, r.bottom + 4)
           }}
-          title="Add a marker at the playhead"
+          title="Add a marker (M): at the playhead, or type the frame"
         >
           + Marker
         </Button>
@@ -680,11 +759,11 @@ export function Timeline(): ReactNode {
                 width={contentW}
                 markers={markers}
                 fps={fps}
-                snap={snap}
                 markerDrag={markerDrag}
                 onScrub={onScrub}
                 onMarkerDrag={onMarkerDrag}
                 onMarkerMenu={onMarkerMenu}
+                onMarkerEdit={onMarkerEdit}
               />
             </div>
           </div>
@@ -837,7 +916,7 @@ export function Timeline(): ReactNode {
               </div>
             ))}
 
-            <MarkerLines markers={markers} fps={fps} ppf={ppf} drag={markerDrag} />
+            <MarkerLines markers={markers} fps={fps} ppf={ppf} drag={markerDrag} readout={markerReadout} />
             <PlayheadLayer shots={shots} starts={starts} ppf={ppf} laneTops={laneTops} laneH={VIDEO_LANE_H} />
             {drop && <DropMarker {...drop} />}
           </div>

@@ -6,10 +6,10 @@
 import { current, type Draft } from 'immer'
 import { dropTrackFromSplits } from '@shared/splits'
 import type { FrameAsset, Id, Marker, Project, Shot, StoryboardPin, Track, TrackFrame } from '@shared/project'
-import { MARKER_COLORS } from '@shared/project'
+import { MARKER_COLORS, frameIndexAt, shotStarts } from '@shared/project'
 import { newId } from '@shared/factory'
 import { getProject, mutate } from './projectStore'
-import { activeTrack } from './selectors'
+import { activeTrack, shotAt } from './selectors'
 import { toast, useUiStore } from './uiStore'
 
 type D = Draft<Project>
@@ -99,16 +99,44 @@ function skipLocked(refs: FrameRef[]): FrameRef[] {
 
 /** Deletes placements. Their assets stay in the library. */
 export function deleteFrames(ids: Id[]): void {
-  const refs = skipLocked(collectFrames(getProject(), ids))
+  const p = getProject()
+  const refs = skipLocked(collectFrames(p, ids))
   if (!refs.length) return
   const gone = new Set(refs.map((r) => r.frame.id))
-  mutate(refs.length === 1 ? 'Delete frame' : `Delete ${refs.length} frames`, (d) =>
+  const retake = viewedFrameSlot(p, gone)
+  mutate(refs.length === 1 ? 'Delete frame' : `Delete ${refs.length} frames`, (d) => {
     preserveInsertPoint(d, () => {
       for (const s of d.shots)
         for (const t of s.tracks) if (t.frames.some((f) => gone.has(f.id))) t.frames = t.frames.filter((f) => !gone.has(f.id))
     })
-  )
+    if (retake) {
+      // The frame being viewed was deleted: the next capture goes into its slot.
+      const t = draftActiveTrack(d)
+      const n = t ? t.frames.filter((f) => !gone.has(f.id)).length : 0
+      d.session.insertIndex = retake.index >= n ? null : retake.index
+      d.session.playhead = retake.playhead
+    }
+  })
   forgetFrames(gone)
+  // ...and the viewer goes back to live view so it can be reshot straight away.
+  if (retake) useUiStore.getState().set({ viewMode: 'live', previewAssetId: null })
+}
+
+/**
+ * When the working track's frame under the playhead is among `gone`: its index in that track (counting only
+ * frames that survive before it) and the playhead at its start.
+ */
+function viewedFrameSlot(p: Project, gone: Set<Id>): { index: number; playhead: number } | null {
+  const { shotIndex, inShot } = shotAt(p, p.session.playhead)
+  const shot = p.shots[shotIndex]
+  const track = activeTrack(p)
+  if (!shot || !shot.tracks.some((t) => t.id === track.id)) return null
+  const i = frameIndexAt(track, inShot)
+  if (i < 0 || !gone.has(track.frames[i].id)) return null
+  const index = track.frames.slice(0, i).filter((f) => !gone.has(f.id)).length
+  let start = 0
+  for (let k = 0; k < i; k++) if (!gone.has(track.frames[k].id)) start += track.frames[k].hold
+  return { index, playhead: shotStarts(p)[shotIndex] + start }
 }
 
 /**

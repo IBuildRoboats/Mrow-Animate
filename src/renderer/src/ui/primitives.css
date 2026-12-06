@@ -252,7 +252,7 @@
   gap: 5px;
   height: 22px;
   padding: 0 9px;
-  border-radius: 11px;
+  border-radius: var(--radius);
   border: 1px solid var(--border-strong);
   background: var(--panel-2);
   color: var(--text);

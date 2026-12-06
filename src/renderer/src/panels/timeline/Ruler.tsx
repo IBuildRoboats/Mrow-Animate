@@ -1,13 +1,17 @@
 /** Frame ruler (scrub), marker flags and the playhead flag. */
-import { memo, useRef, type ReactNode } from 'react'
+import { memo, useEffect, useRef, type ReactNode } from 'react'
 import type { Id, Marker, Shot } from '@shared/project'
 import { shotLength } from '@shared/project'
 import { useProjectStore } from '@/state/projectStore'
-import { rulerStep, shotIndexAt } from './timelineMath'
+import { boundaryAtX, frameAtX, frameReadout, rulerStep, rulerTicks, shotIndexAt, timeToFrame } from './timelineMath'
 
+/** A marker being dragged along the ruler (always on a frame boundary). */
 export interface MarkerDrag {
   id: Id
-  time: number
+  /** Project frame (0-based) the marker would land on. */
+  frame: number
+  /** False until the pointer has moved a few px (a plain click doesn't move the marker). */
+  moved: boolean
 }
 
 interface Props {
@@ -19,42 +23,73 @@ interface Props {
   width: number
   markers: Marker[]
   fps: number
-  snap: boolean
   markerDrag: MarkerDrag | null
   onScrub(frame: number, first: boolean): void
+  /** Drag progress (commit = pointer released; a commit with `moved: false` is a click). */
   onMarkerDrag(d: MarkerDrag | null, commit: boolean): void
   onMarkerMenu(m: Marker, e: React.MouseEvent): void
+  onMarkerEdit(m: Marker, e: React.MouseEvent): void
 }
+
+const EDGE_PX = 40
+const MOVE_PX = 3
 
 export const Ruler = memo(function Ruler(p: Props): ReactNode {
   const { ppf } = p
   const body = useRef<HTMLDivElement>(null)
   const step = rulerStep(ppf)
-  const total = p.starts.length ? p.starts[p.starts.length - 1] + shotLength(p.shots[p.shots.length - 1]) : 0
+  const lens = p.shots.map(shotLength)
+  const total = p.starts.length ? p.starts[p.starts.length - 1] + lens[lens.length - 1] : 0
+  const ticks = rulerTicks(p.starts, lens, p.from, p.to, step)
 
-  const ticks: ReactNode[] = []
-  p.shots.forEach((shot, si) => {
-    const s0 = p.starts[si]
-    const len = shotLength(shot)
-    if (s0 + len < p.from || s0 > p.to) return
-    const k0 = Math.max(0, p.from - s0)
-    const k1 = Math.min(len - 1, p.to - s0)
-    if (k0 === 0) ticks.push(<Tick key={`${si}-0`} x={s0 * ppf} label="1" major />)
-    const first = Math.max(step - 1, Math.ceil((k0 + 1) / step) * step - 1)
-    for (let k = first; k <= k1; k += step) {
-      if (k === 0) continue
-      ticks.push(<Tick key={`${si}-${k}`} x={(s0 + k) * ppf} label={String(k + 1)} />)
-    }
-  })
+  const bodyX = (clientX: number): number => clientX - body.current!.getBoundingClientRect().left
+  const frameAt = (clientX: number): number => frameAtX(bodyX(clientX), ppf)
 
-  const frameAt = (clientX: number): number => {
-    const r = body.current!.getBoundingClientRect()
-    return Math.max(0, Math.min(total, Math.floor((clientX - r.left) / ppf)))
+  // ---- marker drag (kept in a ref so pointerup sees the latest position even before React re-renders)
+  const drag = useRef<{ id: Id; x0: number; f0: number; grab: number; clientX: number; cur: MarkerDrag } | null>(null)
+  const onMarkerDrag = useRef(p.onMarkerDrag)
+  onMarkerDrag.current = p.onMarkerDrag
+  const ppfRef = useRef(ppf)
+  ppfRef.current = ppf
+
+  const updateDrag = (clientX: number): void => {
+    const d = drag.current
+    if (!d) return
+    d.clientX = clientX
+    const moved = d.cur.moved || Math.abs(clientX - d.x0) >= MOVE_PX
+    if (!moved) return
+    const frame = boundaryAtX(bodyX(clientX) - d.grab, ppfRef.current)
+    if (frame === d.cur.frame && d.cur.moved) return
+    d.cur = { id: d.id, frame, moved: true }
+    onMarkerDrag.current(d.cur, false)
   }
-  const timeAt = (clientX: number): number => {
-    const r = body.current!.getBoundingClientRect()
-    const f = Math.max(0, (clientX - r.left) / ppf)
-    return (p.snap ? Math.round(f) : f) / p.fps
+
+  // Auto-scroll while a marker is held near the left/right edge of the timeline.
+  const raf = useRef(0)
+  const autoScroll = (): void => {
+    const d = drag.current
+    const scroller = body.current?.closest<HTMLElement>('.tl-scroll')
+    if (!d || !scroller) return
+    const r = scroller.getBoundingClientRect()
+    const headerRight = body.current!.parentElement!.firstElementChild!.getBoundingClientRect().right
+    let dx = 0
+    if (d.clientX > r.right - EDGE_PX) dx = Math.min(EDGE_PX, d.clientX - (r.right - EDGE_PX))
+    else if (d.clientX < headerRight + EDGE_PX) dx = -Math.min(EDGE_PX, headerRight + EDGE_PX - d.clientX)
+    if (dx && d.cur.moved) {
+      const before = scroller.scrollLeft
+      scroller.scrollLeft += dx * 0.6
+      if (scroller.scrollLeft !== before) updateDrag(d.clientX)
+    }
+    raf.current = requestAnimationFrame(autoScroll)
+  }
+  useEffect(() => () => cancelAnimationFrame(raf.current), [])
+
+  const endDrag = (commit: boolean): void => {
+    const d = drag.current
+    drag.current = null
+    cancelAnimationFrame(raf.current)
+    if (!d) return
+    onMarkerDrag.current(commit ? d.cur : null, commit)
   }
 
   return (
@@ -71,27 +106,45 @@ export const Ruler = memo(function Ruler(p: Props): ReactNode {
         if (e.currentTarget.hasPointerCapture(e.pointerId)) p.onScrub(frameAt(e.clientX), false)
       }}
     >
-      {ticks}
+      {total > 0 && <div className="tl-ruler-past" style={{ left: total * ppf }} title="Past the last frame" />}
+      {ticks.map((t) => (
+        <div key={t.frame} className={t.major ? 'tl-tick major' : 'tl-tick'} style={{ left: t.frame * ppf }}>
+          <span>{t.label}</span>
+        </div>
+      ))}
       {p.markers.map((m) => {
-        const t = p.markerDrag?.id === m.id ? p.markerDrag.time : m.time
+        const dragging = p.markerDrag?.id === m.id && p.markerDrag.moved
+        const frame = dragging ? p.markerDrag!.frame : timeToFrame(m.time, p.fps)
+        const x = dragging ? frame * ppf : m.time * p.fps * ppf
+        const readout = frameReadout(p.starts, frame)
         return (
           <div
             key={m.id}
-            className="tl-mflag"
-            style={{ left: t * p.fps * ppf, ['--mc' as string]: m.color }}
-            title={`${m.label} — drag to move, right-click for options`}
+            className={dragging ? 'tl-mflag dragging' : 'tl-mflag'}
+            data-marker={m.id}
+            style={{ left: x, ['--mc' as string]: m.color }}
+            title={`${m.label} · frame ${readout} — drag to move, double-click to edit, right-click for options`}
             onPointerDown={(e) => {
               if (e.button !== 0) return
               e.stopPropagation()
               e.currentTarget.setPointerCapture(e.pointerId)
-              p.onMarkerDrag({ id: m.id, time: m.time }, false)
+              const f0 = timeToFrame(m.time, p.fps)
+              drag.current = { id: m.id, x0: e.clientX, f0, grab: bodyX(e.clientX) - f0 * ppf, clientX: e.clientX, cur: { id: m.id, frame: f0, moved: false } }
+              p.onMarkerDrag(drag.current.cur, false)
+              cancelAnimationFrame(raf.current)
+              raf.current = requestAnimationFrame(autoScroll)
             }}
             onPointerMove={(e) => {
-              if (e.currentTarget.hasPointerCapture(e.pointerId)) p.onMarkerDrag({ id: m.id, time: timeAt(e.clientX) }, false)
+              if (drag.current?.id === m.id && e.currentTarget.hasPointerCapture(e.pointerId)) updateDrag(e.clientX)
             }}
             onPointerUp={(e) => {
-              if (!e.currentTarget.hasPointerCapture(e.pointerId)) return
-              p.onMarkerDrag(p.markerDrag ?? { id: m.id, time: m.time }, true)
+              if (drag.current?.id === m.id && e.currentTarget.hasPointerCapture(e.pointerId)) endDrag(true)
+            }}
+            onPointerCancel={() => endDrag(false)}
+            onLostPointerCapture={() => drag.current?.id === m.id && endDrag(false)}
+            onDoubleClick={(e) => {
+              e.stopPropagation()
+              p.onMarkerEdit(m, e)
             }}
             onContextMenu={(e) => {
               e.stopPropagation()
@@ -99,23 +152,16 @@ export const Ruler = memo(function Ruler(p: Props): ReactNode {
             }}
           >
             {m.label}
+            {dragging && <b className="tl-mflag-frame">{readout}</b>}
           </div>
         )
       })}
-      <PlayheadFlag shots={p.shots} starts={p.starts} ppf={ppf} />
+      <PlayheadFlag starts={p.starts} ppf={ppf} />
     </div>
   )
 })
 
-function Tick(p: { x: number; label: string; major?: boolean }): ReactNode {
-  return (
-    <div className={p.major ? 'tl-tick major' : 'tl-tick'} style={{ left: p.x }}>
-      <span>{p.label}</span>
-    </div>
-  )
-}
-
-function PlayheadFlag(p: { shots: Shot[]; starts: number[]; ppf: number }): ReactNode {
+function PlayheadFlag(p: { starts: number[]; ppf: number }): ReactNode {
   const ph = useProjectStore((s) => s.project?.session.playhead ?? 0)
   const si = shotIndexAt(p.starts, ph)
   return (

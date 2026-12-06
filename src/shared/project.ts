@@ -9,6 +9,7 @@
  */
 
 import type { SplitKey } from './splits'
+import { splitSide } from './splitGeometry'
 
 export type Id = string
 
@@ -29,6 +30,8 @@ export interface Project {
   /** Every captured / imported image, keyed by id. Track frames reference these. */
   assets: Record<Id, FrameAsset>
   presets: CameraPreset[]
+  /** Imported sound files (Library > Audio), keyed by id. Audio clips reference these. */
+  audioAssets: Record<Id, AudioAsset>
   audioLanes: AudioLane[]
   audioClips: AudioClip[]
   markers: Marker[]
@@ -90,11 +93,14 @@ export interface TrackFrame {
   hold: number
 }
 
-/** Infinite straight line through two points in normalized image coords (0..1). */
+/**
+ * Split line: a polyline through 2+ points in normalized image coords (0..1). The first and last
+ * segments extend as infinite rays, so 2 points = an infinite straight line. Files from before polylines
+ * stored `a` / `b` instead of `points` (upgraded on load, see shared/splitGeometry.ts).
+ */
 export interface SplitLine {
   id: Id
-  a: { x: number; y: number }
-  b: { x: number; y: number }
+  points: { x: number; y: number }[]
   /** Feather width as a fraction of image width (0 = hard cut). */
   feather: number
 }
@@ -127,9 +133,25 @@ export interface AudioLane {
   muted: boolean
 }
 
+/** An imported sound file, copied (or converted to WAV) into the project's Audio/ folder. */
+export interface AudioAsset {
+  id: Id
+  /** Original file name, for display (e.g. "line 3.mp4"). */
+  name: string
+  /** Playable copy inside the project, relative path (e.g. "Audio/line 3.wav"). */
+  file: string
+  /** Full length of the file, seconds. */
+  duration: number
+  /** Channel count of the decoded audio (1 = mono). */
+  channels: number
+  importedAt: string
+}
+
 export interface AudioClip {
   id: Id
   laneId: Id
+  /** Audio asset this clip plays (clips from before the audio library may only have `file`). */
+  assetId?: Id
   file: string
   /** Position on the project timeline, seconds. */
   start: number
@@ -196,13 +218,8 @@ export const PRESET_COLORS = ['#e0a03a', '#5b8ee6', '#3fb6b2', '#d0607a', '#9a7d
 export const MARKER_COLORS = ['#e05a5a', '#e0b23a', '#9a7de0', '#3fb6b2', '#5b8ee6']
 
 /** Side-of-line signature for a point (normalized coords) against all split lines of a shot. */
-export function regionKey(lines: SplitLine[], p: { x: number; y: number }): string {
-  return lines
-    .map((l) => {
-      const cross = (l.b.x - l.a.x) * (p.y - l.a.y) - (l.b.y - l.a.y) * (p.x - l.a.x)
-      return cross >= 0 ? '+' : '-'
-    })
-    .join('')
+export function regionKey(lines: Pick<SplitLine, 'points'>[], p: { x: number; y: number }, aspect = 1): string {
+  return lines.map((l) => splitSide(l, p, aspect)).join('')
 }
 
 /** Total length of a track in project frames. */

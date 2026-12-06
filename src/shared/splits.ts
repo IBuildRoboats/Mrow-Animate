@@ -37,7 +37,7 @@ function canonical(s: SplitState): string {
   const regions = Object.keys(s.regions)
     .sort()
     .map((k) => [k, s.regions[k]])
-  return JSON.stringify([s.lines.map((l) => [l.id, l.a.x, l.a.y, l.b.x, l.b.y, l.feather]), regions])
+  return JSON.stringify([s.lines.map((l) => [l.id, l.points.flatMap((p) => [p.x, p.y]), l.feather]), regions])
 }
 
 export function sameSplit(a: SplitState, b: SplitState): boolean {
@@ -46,7 +46,7 @@ export function sameSplit(a: SplitState, b: SplitState): boolean {
 
 function clone(s: SplitState): SplitState {
   return {
-    lines: s.lines.map((l) => ({ id: l.id, a: { ...l.a }, b: { ...l.b }, feather: l.feather })),
+    lines: s.lines.map((l) => ({ id: l.id, points: l.points.map((p) => ({ x: p.x, y: p.y })), feather: l.feather })),
     regions: { ...s.regions }
   }
 }

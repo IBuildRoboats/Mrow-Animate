@@ -63,10 +63,20 @@ internal sealed class GpSession : ICameraSession
     private bool _capturing;
     private readonly SemaphoreSlim _captureLock = new(1, 1);
 
-    // Battery (gphoto2 thread): "batterylevel" is re-read on its own every minute and shortly after each capture.
-    private const int BatteryPollMs = 60_000;
-    private const int BatteryAfterCaptureMs = 2_000;
-    private bool _batteryPoll;
+    // Battery (gphoto2 thread). Re-read on its own every 30 s, and shortly after connecting, each capture and each live
+    // view start/stop. On Canon EOS the name "batterylevel" resolves to the generic PTP BatteryLevel (0x5001) first, which
+    // EOS bodies leave stuck (e.g. 100% until the camera dies); the live value is EOS BatteryPower (0xD111), readable
+    // through libgphoto2's generic "d111" widget. ProbeBattery picks the source once per session and logs every candidate.
+    private const int BatteryPollMs = 30_000;
+    private const int BatterySoonMs = 2_000;
+    // d111 / d21c / d1a6 are Canon EOS codes only (0xD111 is something else on Nikon, for one).
+    private static readonly string[] BatteryCandidatesEos = ["batterylevel", "d111", "d21c", "d1a6", "5001"];
+    private static readonly string[] BatteryCandidatesOther = ["batterylevel", "5001"];
+    /// <summary>gphoto2 widget polled for the battery: "d21c", "d111" or "batterylevel"; null = no battery reading.</summary>
+    private string? _batterySource;
+    /// <summary>Last value read from <see cref="_batterySource"/>, as a batteryLevel value ("75%", "Low"); null = not known yet.</summary>
+    private string? _batteryValue;
+    private bool _batteryOddLogged;
     private long _nextBatteryAt;
     private string? _batterySent;
 
@@ -113,8 +123,8 @@ internal sealed class GpSession : ICameraSession
             // EOS: the live view AF frame follows eoszoomposition, so AF can be aimed at a point.
             FocusPoint = _widgets.ContainsKey("eoszoomposition") && _widgets.ContainsKey("autofocusdrive"),
         };
+        ProbeBattery();
         foreach (var p in BuildAll()) _lastProps[p.Prop.Id] = p.Prop;
-        _batteryPoll = _widgets.ContainsKey("batterylevel");
         _nextBatteryAt = Environment.TickCount64 + BatteryPollMs;
         var model = _widgets.TryGetValue("cameramodel", out var cm) && cm.Value.Length > 0 ? cm.Value : Info.Name;
         Log.Info($"gphoto2: session open on {Info.Name} ({model}) at {Info.Port}; {_widgets.Count} config widgets, {_lastProps.Count} properties");
@@ -196,7 +206,7 @@ internal sealed class GpSession : ICameraSession
     {
         if (_dead || _cam == IntPtr.Zero || _capturing) return 200;
         var now = Environment.TickCount64;
-        if (_batteryPoll && now >= _nextBatteryAt) PollBattery(now);
+        if (_batterySource != null && now >= _nextBatteryAt) PollBattery(now);
         if (_lv)
         {
             if (_sink.WantsFrame)
@@ -282,6 +292,7 @@ internal sealed class GpSession : ICameraSession
             {
                 if (_lastProps.TryGetValue(b.Prop.Id, out var old) && Same(old, b.Prop)) continue;
                 _lastProps[b.Prop.Id] = b.Prop;
+                if (b.Prop.Id == PropIds.BatteryLevel) _batterySent = b.Prop.Value;
                 _sink.PropertyChanged(b.Prop);
             }
         }
@@ -292,25 +303,143 @@ internal sealed class GpSession : ICameraSession
     }
 
     /// <summary>
-    /// Re-reads just the battery widget (gphoto2 thread; one PTP round trip at most) and pushes it when the value
+    /// Reads every battery candidate once (gphoto2 thread, on connect), logs what each one says, and picks the source to
+    /// poll. Preference: EOS BatteryInfoEx ("d21c") only if libgphoto2 hands it over as an explicit percentage, then EOS
+    /// BatteryPower ("d111"), then "batterylevel" (generic PTP 0x5001 when the camera lists it, else the vendor entry).
+    /// </summary>
+    private void ProbeBattery()
+    {
+        var eos = _widgets.ContainsKey("eosremoterelease") || Info.Name.Contains("Canon EOS", StringComparison.OrdinalIgnoreCase);
+        var found = new Dictionary<string, Widget>(StringComparer.Ordinal);
+        foreach (var name in eos ? BatteryCandidatesEos : BatteryCandidatesOther)
+        {
+            var rc = Gp.gp_camera_get_single_config(_cam, name, out var w, Ctx);
+            if (rc < Gp.GP_OK)
+            {
+                if (rc is not (Gp.GP_ERROR_BAD_PARAMETERS or Gp.GP_ERROR_NOT_SUPPORTED)) NoteResult(rc);
+                Log.Info($"gphoto2: battery probe {name}: not available ({Gp.Describe(rc)})");
+                continue;
+            }
+            Widget? info;
+            try
+            {
+                info = ReadWidget(w, "");
+            }
+            finally
+            {
+                Gp.gp_widget_free(w);
+            }
+            NoteResult(rc);
+            if (info == null)
+            {
+                Log.Info($"gphoto2: battery probe {name}: unreadable widget");
+                continue;
+            }
+            found[name] = info;
+            var meaning = name switch
+            {
+                "d111" => BatteryFromEosPower(info.Value) ?? "unknown code",
+                "d21c" => BatteryFromInfoEx(info.Value) ?? "not a usable percentage",
+                "d1a6" => "logged only",
+                _ => info.Value,
+            };
+            Log.Info($"gphoto2: battery probe {name}: raw \"{info.Value}\" ({WidgetTypeName(info.Type)}{(info.ReadOnly ? ", read-only" : "")}" +
+                     $"{(info.Label.Length > 0 ? $", \"{info.Label}\"" : "")}) → {meaning}");
+        }
+
+        string? source = null, value = null, why;
+        if (found.TryGetValue("d21c", out var ex) && BatteryFromInfoEx(ex.Value) is { } exv)
+        {
+            (source, value, why) = ("d21c", exv, "EOS BatteryInfoEx percentage");
+        }
+        else if (found.TryGetValue("d111", out var bp))
+        {
+            value = BatteryFromEosPower(bp.Value);
+            (source, why) = ("d111", value != null ? "EOS BatteryPower" : "EOS BatteryPower, code not known yet");
+        }
+        else if (found.TryGetValue("batterylevel", out var bl))
+        {
+            (source, value, why) = ("batterylevel", bl.Value, "no EOS battery property");
+        }
+        else if (_widgets.ContainsKey("batterylevel"))
+        {
+            (source, why) = ("batterylevel", "single read failed, using the config tree");
+        }
+        else why = "camera reports no battery level";
+        _batterySource = source;
+        _batteryValue = value;
+        Log.Info($"gphoto2: battery source = {source ?? "none"} ({why}){(value != null ? $"; level {value}" : "")}");
+    }
+
+    /// <summary>Canon EOS BatteryPower (0xD111) codes, as libgphoto2's _get_Canon_EOS_BatteryLevel maps them.</summary>
+    internal static string? BatteryFromEosPower(string raw)
+    {
+        if (!double.TryParse(raw.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out var d) || d != Math.Floor(d)) return null;
+        return (int)d switch
+        {
+            0 => "Low",
+            1 => "50%",
+            2 => "100%",
+            4 => "75%",
+            5 => "25%",
+            _ => null,
+        };
+    }
+
+    /// <summary>
+    /// EOS BatteryInfoEx (0xD21C) is a struct; libgphoto2 (master) gives it no data type, so the generic widget carries
+    /// no value. Only an explicit "NN%" string (a future libgphoto2 that decodes it) is trusted — never a bare number,
+    /// which could be the struct's size or count word.
+    /// </summary>
+    internal static string? BatteryFromInfoEx(string raw)
+    {
+        var m = System.Text.RegularExpressions.Regex.Match(raw, @"^\s*(\d{1,3})\s*%\s*$");
+        if (!m.Success) return null;
+        var pct = int.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture);
+        return pct <= 100 ? $"{pct}%" : null;
+    }
+
+    private static string WidgetTypeName(int type) => type switch
+    {
+        Gp.GP_WIDGET_TEXT => "text",
+        Gp.GP_WIDGET_RANGE => "range",
+        Gp.GP_WIDGET_TOGGLE => "toggle",
+        Gp.GP_WIDGET_RADIO => "radio",
+        Gp.GP_WIDGET_MENU => "menu",
+        Gp.GP_WIDGET_DATE => "date",
+        _ => $"type {type}",
+    };
+
+    /// <summary>Asks for a battery re-read within a couple of seconds (after a shot, live view start/stop).</summary>
+    private void PollBatterySoon() =>
+        _nextBatteryAt = Math.Min(_nextBatteryAt, Environment.TickCount64 + BatterySoonMs);
+
+    /// <summary>
+    /// Re-reads just the battery source widget (gphoto2 thread; one PTP round trip at most) and pushes it when the value
     /// differs from what the client last got. Never reads the whole tree, so live view barely notices.
     /// </summary>
     private void PollBattery(long now)
     {
         _nextBatteryAt = now + BatteryPollMs;
-        var def = Array.Find(GpTables.Known, d => d.Id == PropIds.BatteryLevel);
-        if (def == null) return;
-        var rc = Gp.gp_camera_get_single_config(_cam, "batterylevel", out var w, Ctx);
+        var source = _batterySource;
+        if (source == null) return;
+        var rc = Gp.gp_camera_get_single_config(_cam, source, out var w, Ctx);
         if (rc < Gp.GP_OK)
         {
             NoteResult(rc);
-            if (rc is Gp.GP_ERROR_NOT_SUPPORTED or Gp.GP_ERROR_BAD_PARAMETERS) _batteryPoll = false;
+            if (rc is Gp.GP_ERROR_NOT_SUPPORTED or Gp.GP_ERROR_BAD_PARAMETERS)
+            {
+                _batterySource = source != "batterylevel" && _widgets.ContainsKey("batterylevel") ? "batterylevel" : null;
+                _batteryValue = null;
+                Log.Warn($"gphoto2: battery source {source} stopped working ({Gp.Describe(rc)}); now {_batterySource ?? "none"}");
+                if (_batterySource != null) _nextBatteryAt = now + BatterySoonMs;
+            }
             return;
         }
         Widget? info;
         try
         {
-            var section = _widgets.TryGetValue("batterylevel", out var old) ? old.Section : "";
+            var section = _widgets.TryGetValue(source, out var old) ? old.Section : "";
             info = ReadWidget(w, section);
         }
         finally
@@ -320,11 +449,41 @@ internal sealed class GpSession : ICameraSession
         NoteResult(rc);
         if (info == null) return;
         _widgets[info.Name] = info;
-        var prop = Build(info, def.Id, def.Label, def.Group, def.Map, def.ReadOnly).Prop;
+        var value = source switch
+        {
+            "d111" => BatteryFromEosPower(info.Value),
+            "d21c" => BatteryFromInfoEx(info.Value),
+            _ => info.Value,
+        };
+        if (value == null)
+        {
+            // Keep the last good level rather than showing something made up.
+            if (!_batteryOddLogged) Log.Warn($"gphoto2: battery {source} gave unrecognized value \"{info.Value}\"; keeping {_batteryValue ?? "nothing"}");
+            _batteryOddLogged = true;
+            return;
+        }
+        if (value != _batteryValue) Log.Info($"gphoto2: battery {source} = \"{info.Value}\" → {value}");
+        _batteryValue = value;
+        if (BuildBattery() is not { } built) return;
+        var prop = built.Prop;
         _lastProps[prop.Id] = prop;
         if (prop.Value == _batterySent) return;
         _batterySent = prop.Value;
         _sink.PropertyChanged(prop);
+    }
+
+    /// <summary>The batteryLevel property: from the chosen battery source when it has a value, else the tree's "batterylevel".</summary>
+    private Built? BuildBattery()
+    {
+        var def = Array.Find(GpTables.Known, d => d.Id == PropIds.BatteryLevel);
+        if (def == null) return null;
+        if (_batteryValue != null && _batterySource != null)
+        {
+            var w = new Widget { Name = _batterySource, Label = def.Label, Type = Gp.GP_WIDGET_TEXT, ReadOnly = true, Value = _batteryValue };
+            return Build(w, def.Id, def.Label, def.Group, def.Map, true);
+        }
+        var name = def.GpNames.FirstOrDefault(_widgets.ContainsKey);
+        return name == null ? null : Build(_widgets[name], def.Id, def.Label, def.Group, def.Map, def.ReadOnly);
     }
 
     private static bool Same(CameraProperty a, CameraProperty b) =>
@@ -517,6 +676,11 @@ internal sealed class GpSession : ICameraSession
         var list = new List<Built>();
         foreach (var def in GpTables.Known)
         {
+            if (def.Id == PropIds.BatteryLevel)
+            {
+                if (BuildBattery() is { } battery) list.Add(battery);
+                continue;
+            }
             var name = def.GpNames.FirstOrDefault(_widgets.ContainsKey);
             if (name == null) continue;
             list.Add(Build(_widgets[name], def.Id, def.Label, def.Group, def.Map, def.ReadOnly));
@@ -668,6 +832,7 @@ internal sealed class GpSession : ICameraSession
             _lvFailures = 0;
             _lvReported = false;
             _lv = true;
+            PollBatterySoon();
             Log.Info("gphoto2: live view on");
         });
     }
@@ -698,6 +863,7 @@ internal sealed class GpSession : ICameraSession
             Gp.gp_file_free(_lvFile);
             _lvFile = IntPtr.Zero;
         }
+        PollBatterySoon();
         Log.Info("gphoto2: live view off");
     }
 
@@ -872,7 +1038,7 @@ internal sealed class GpSession : ICameraSession
                 {
                     _capturing = false;
                     // A shot is the biggest battery drain: look again once the camera has settled.
-                    _nextBatteryAt = Math.Min(_nextBatteryAt, Environment.TickCount64 + BatteryAfterCaptureMs);
+                    PollBatterySoon();
                 }
             }).ConfigureAwait(false);
             var shotMs = sw.ElapsedMilliseconds;

@@ -43,10 +43,15 @@ export function isTrackDrag(e: React.DragEvent): boolean {
 }
 
 /** Same placement as the first line added from the split-line toolbar. */
-export const DEFAULT_SPLIT_LINE: Pick<SplitLine, 'a' | 'b'> = { a: { x: 0.55, y: 0 }, b: { x: 0.45, y: 1 } }
+export const DEFAULT_SPLIT_LINE: Pick<SplitLine, 'points'> = {
+  points: [
+    { x: 0.55, y: 0 },
+    { x: 0.45, y: 1 }
+  ]
+}
 
 /** Lines to use for hit-testing a drop: the shot's own, or the default line it would get. */
-export function dropLines(lines: Pick<SplitLine, 'a' | 'b'>[]): Pick<SplitLine, 'a' | 'b'>[] {
+export function dropLines(lines: Pick<SplitLine, 'points'>[]): Pick<SplitLine, 'points'>[] {
   return lines.length ? lines : [DEFAULT_SPLIT_LINE]
 }
 

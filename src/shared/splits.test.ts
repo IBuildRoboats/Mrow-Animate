@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import { applySplit, NO_SPLIT, scaleSplits, splitAt, type SplitKey, type SplitState } from './splits'
 
-const line = (x: number, id = 'L'): SplitState['lines'][number] => ({ id, a: { x, y: 0 }, b: { x, y: 1 }, feather: 0 })
+const line = (x: number, id = 'L'): SplitState['lines'][number] => ({ id, points: [{ x, y: 0 }, { x, y: 1 }], feather: 0 })
 const split = (x: number): SplitState => ({ lines: [line(x)], regions: { '+': 't1', '-': 't2' } })
-const xAt = (keys: SplitKey[], f: number): number | null => splitAt(keys, f).lines[0]?.a.x ?? null
+const xAt = (keys: SplitKey[], f: number): number | null => splitAt(keys, f).lines[0]?.points[0].x ?? null
 
 describe('per-frame splits', () => {
   it('frames not shot yet inherit the previous key', () => {
@@ -54,5 +54,18 @@ describe('per-frame splits', () => {
     keys = scaleSplits(keys, 0.5)
     expect(xAt(keys, 2)).toBe(0.2)
     expect(xAt(keys, 3)).toBe(0.5)
+  })
+
+  it('treats a moved or added polyline point as a change, and keeps the region map', () => {
+    const bent: SplitState = {
+      lines: [{ id: 'L', points: [{ x: 0.5, y: 0 }, { x: 0.3, y: 0.5 }, { x: 0.5, y: 1 }], feather: 0 }],
+      regions: { '+': 't1', '-': 't2' }
+    }
+    let keys = applySplit([], [0], split(0.5), 1)
+    keys = applySplit(keys, [1], bent, 3)
+    expect(splitAt(keys, 1).lines[0].points).toHaveLength(3)
+    expect(splitAt(keys, 1).regions).toEqual({ '+': 't1', '-': 't2' })
+    expect(splitAt(keys, 2).lines[0].points).toHaveLength(2)
+    expect(splitAt(keys, 0).lines[0].points).toHaveLength(2)
   })
 })

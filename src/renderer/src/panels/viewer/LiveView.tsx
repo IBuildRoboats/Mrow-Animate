@@ -73,10 +73,50 @@ function useCaptureFlash(): number {
   return flash
 }
 
+/**
+ * Right Shift on its own (press + release, nothing else in between) toggles onion skin, to check focus on a
+ * clean live view. Toggles on release so Shift+click (autofocus) and Shift+key shortcuts never trigger it.
+ */
+function useRightShiftOnionToggle(): void {
+  useEffect(() => {
+    let armed = false
+    const typing = (t: EventTarget | null): boolean => {
+      const el = t as HTMLElement | null
+      return !!el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || el.isContentEditable)
+    }
+    const down = (e: KeyboardEvent): void => {
+      if (e.code === 'ShiftRight') {
+        if (!e.repeat) armed = !typing(e.target)
+      } else armed = false
+    }
+    const up = (e: KeyboardEvent): void => {
+      if (e.code !== 'ShiftRight' || !armed) return
+      armed = false
+      updateOnion({ enabled: !getProject().session.onion.enabled })
+    }
+    const cancel = (): void => {
+      armed = false
+    }
+    window.addEventListener('keydown', down, true)
+    window.addEventListener('keyup', up, true)
+    window.addEventListener('pointerdown', cancel, true)
+    window.addEventListener('wheel', cancel, true)
+    window.addEventListener('blur', cancel)
+    return () => {
+      window.removeEventListener('keydown', down, true)
+      window.removeEventListener('keyup', up, true)
+      window.removeEventListener('pointerdown', cancel, true)
+      window.removeEventListener('wheel', cancel, true)
+      window.removeEventListener('blur', cancel)
+    }
+  }, [])
+}
+
 function useViewerHotkeys(): void {
   const ui = useUiStore.getState
   const setViewer = useViewerStore((s) => s.set)
   useHotkey('O', 'Toggle onion skin', () => updateOnion({ enabled: !getProject().session.onion.enabled }))
+  useRightShiftOnionToggle()
   useHotkey('G', 'Toggle rule-of-thirds guide', () => updateGuides({ thirds: !getProject().session.guides.thirds }))
   useHotkey('NumpadDecimal', 'Flip through onion frames (hold)', () => setViewer({ flipHeld: true }))
   useHotkey('F', 'Flip through onion frames (hold)', () => setViewer({ flipHeld: true }))

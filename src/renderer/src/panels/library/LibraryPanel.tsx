@@ -10,11 +10,13 @@ import { absPath, getProject, useProjectStore } from '@/state/projectStore'
 import { activeTrack, onionLayers } from '@/state/selectors'
 import { togglePinnedOnion } from '@/state/actions'
 import { toast, useUiStore, type LibraryTab } from '@/state/uiStore'
+import { usePrefsStore } from '@/state/prefsStore'
 import { addStoryboardPin, assetUsage, deleteAssets, fileStem, isAssetUsed, liveInsertIndex, placeAssets } from '@/state/editOps'
 import { useContextMenu, type MenuItem } from '@/panels/timeline/ContextMenu'
 import { IconEye, IconGrid, IconList } from '@/panels/timeline/icons'
 import { MIME_ASSETS, laneCountOf, presetShort } from '@/panels/timeline/timelineMath'
 import { importStoryboardImages } from './importStoryboard'
+import { AudioLibrary } from './AudioLibrary'
 import './library.css'
 
 type Sort = 'oldest' | 'newest'
@@ -34,6 +36,7 @@ interface Group {
 function tabLabel(tab: LibraryTab): string {
   if (tab === 'storyboard') return 'Storyboard'
   if (tab === 'all') return 'All'
+  if (tab === 'audio') return 'Audio'
   return `Track ${Number(tab.slice(6)) + 1}`
 }
 
@@ -57,6 +60,7 @@ export function LibraryPanel(): ReactNode {
   const onionSettings = useProjectStore((s) => s.project?.session.onion)
   const rawTab = useUiStore((s) => s.libraryTab)
   const selection = useUiStore((s) => s.librarySelection)
+  const showUnused = usePrefsStore((s) => s.showUnusedFrames)
 
   const [view, setView] = useState<View>('grid')
   const [filter, setFilter] = useState('')
@@ -64,6 +68,7 @@ export function LibraryPanel(): ReactNode {
   const [importing, setImporting] = useState(false)
   const anchor = useRef<Id | null>(null)
   const scrollRef = useRef<HTMLDivElement>(null)
+  const tabsRef = useRef<HTMLDivElement>(null)
   const { open: openMenu, element: menuElement } = useContextMenu()
 
   const laneCount = laneCountOf(shots)
@@ -80,10 +85,20 @@ export function LibraryPanel(): ReactNode {
     return m
   }, [shots, assets, onionSettings, insertIndex, activeShotId, activeTrackId])
 
+  // "Show unused frames" off: frame tabs hide frames that are neither placed nor pinned (Storyboard tab unaffected).
+  const hideUnused = !showUnused && tab !== 'storyboard'
+  const hiddenUnused = useMemo(
+    () => (hideUnused ? Object.values(assets).filter((a) => matchesTab(a, tab) && !isAssetUsed(usage, a.id)).length : 0),
+    [hideUnused, assets, tab, usage]
+  )
+
   const groups: Group[] = useMemo(() => {
     const q = filter.trim().toLowerCase()
     const list = Object.values(assets).filter(
-      (a) => matchesTab(a, tab) && (!q || fileStem(a.file).toLowerCase().includes(q) || (a.preset?.name.toLowerCase().includes(q) ?? false))
+      (a) =>
+        matchesTab(a, tab) &&
+        (!hideUnused || isAssetUsed(usage, a.id)) &&
+        (!q || fileStem(a.file).toLowerCase().includes(q) || (a.preset?.name.toLowerCase().includes(q) ?? false))
     )
     const dirn = sort === 'oldest' ? 1 : -1
     list.sort((a, b) => dirn * (a.capturedAt.localeCompare(b.capturedAt) || a.file.localeCompare(b.file, undefined, { numeric: true })))
@@ -98,7 +113,7 @@ export function LibraryPanel(): ReactNode {
     if (byShot.has('_other')) out.push({ key: '_other', title: 'Imported / other', items: byShot.get('_other')! })
     if (sort === 'newest') out.reverse()
     return out
-  }, [assets, tab, filter, sort, shots])
+  }, [assets, tab, filter, sort, shots, hideUnused, usage])
 
   const flat = useMemo(() => groups.flatMap((g) => g.items), [groups])
   const selected = useMemo(() => new Set(selection), [selection])
@@ -111,6 +126,11 @@ export function LibraryPanel(): ReactNode {
     const el = scrollRef.current?.querySelector(`[data-aid="${CSS.escape(id)}"]`)
     el?.scrollIntoView({ block: 'nearest' })
   }, [selection, tab])
+
+  // Keep the selected tab visible in the (scrollable) tab strip when it changes.
+  useEffect(() => {
+    tabsRef.current?.querySelector<HTMLElement>('button.active')?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+  }, [tab])
 
   const setTab = (t: LibraryTab): void => useUiStore.getState().set({ libraryTab: t })
 
@@ -198,7 +218,8 @@ export function LibraryPanel(): ReactNode {
   const tabs: { value: LibraryTab; label: string }[] = [
     { value: 'storyboard', label: 'Storyboard' },
     ...Array.from({ length: laneCount }, (_, i) => ({ value: `track:${i}` as LibraryTab, label: `Track ${i + 1}` })),
-    { value: 'all', label: 'All' }
+    { value: 'all', label: 'All' },
+    { value: 'audio', label: 'Audio' }
   ]
 
   const doImport = async (): Promise<void> => {
@@ -214,7 +235,7 @@ export function LibraryPanel(): ReactNode {
   }
 
   return (
-    <div className="lib">
+    <div className={cx('lib', tab === 'audio' && 'lib-audio')}>
       <div className="lib-head">
         <span className="lib-title">Library</span>
         <div className="lib-views">
@@ -229,9 +250,22 @@ export function LibraryPanel(): ReactNode {
       <div className="lib-crumb" title={`${projectName} › ${activeShot?.name ?? ''} › ${tabLabel(tab)}`}>
         {projectName} <span>›</span> {activeShot?.name} <span>›</span> <b>{tabLabel(tab)}</b>
       </div>
-      <div className="lib-tabs">
+      <div
+        className="lib-tabs"
+        ref={tabsRef}
+        onWheel={(e) => {
+          // Mouse wheel scrolls the tab strip sideways (trackpads already send deltaX).
+          const el = e.currentTarget
+          if (el.scrollWidth <= el.clientWidth) return
+          el.scrollLeft += Math.abs(e.deltaY) > Math.abs(e.deltaX) ? e.deltaY : e.deltaX
+        }}
+      >
         {tabs.map((t) => (
-          <button key={t.value} className={cx(t.value === tab && 'active')} onClick={() => setTab(t.value)}>
+          <button
+            key={t.value}
+            className={cx(t.value === tab && 'active')}
+            onClick={() => setTab(t.value)}
+          >
             {t.label}
           </button>
         ))}
@@ -247,6 +281,20 @@ export function LibraryPanel(): ReactNode {
           onChange={setSort}
           className="lib-sort"
         />
+        {tab !== 'storyboard' && tab !== 'audio' && (
+          <label
+            className="lib-showunused"
+            title="Unused frames are on no track and pinned nowhere. Their files are named U… instead of F…"
+          >
+            <input
+              type="checkbox"
+              checked={showUnused}
+              onChange={(e) => usePrefsStore.getState().set({ showUnusedFrames: e.target.checked })}
+            />
+            <span>Show unused frames</span>
+            {hiddenUnused > 0 && <span className="dim">({hiddenUnused} hidden)</span>}
+          </label>
+        )}
       </div>
       {tab === 'storyboard' && (
         <div className="lib-import">
@@ -291,7 +339,9 @@ export function LibraryPanel(): ReactNode {
               ? 'No frames match the filter.'
               : tab === 'storyboard'
                 ? 'No storyboard images yet. Import some to pin target poses on the timeline.'
-                : 'No captures yet.'}
+                : hiddenUnused > 0
+                  ? 'Only unused frames here — tick "Show unused frames" to see them.'
+                  : 'No captures yet.'}
           </div>
         )}
         {groups.map((g) =>
@@ -328,6 +378,7 @@ export function LibraryPanel(): ReactNode {
         {tabLabel(tab)} · {flat.length} {tab === 'storyboard' ? 'images' : 'frames'} · {onionInTab} onion
         {selection.length > 1 && <span className="lib-foot-sel"> · {selection.length} selected</span>}
       </div>
+      {tab === 'audio' && <AudioLibrary />}
       {menuElement}
     </div>
   )

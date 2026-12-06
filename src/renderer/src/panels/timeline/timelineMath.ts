@@ -11,7 +11,10 @@ export const SB_LANE_H = 34
 export const AUDIO_LANE_H = 32
 /** Extra room after the last frame so the LIVE slot and drops at the end stay reachable. */
 export const TAIL_PX = 320
-export const PPF_MIN = 6
+/** Empty timeline kept to the right of everything (content, or the furthest point scrolled to): the
+ *  scrollable area grows as you scroll into it, so the timeline feels endless. */
+export const SCROLL_PAD = 2400
+export const PPF_MIN = 3
 export const PPF_MAX = 80
 export const PPF_DEFAULT = 38
 
@@ -153,6 +156,79 @@ export function visibleWindow(scrollLeft: number, viewW: number, ppf: number, ch
   const from = Math.max(0, Math.floor((scrollLeft - HEADER_W - margin) / ppf))
   const to = Math.ceil((scrollLeft + viewW + margin) / ppf)
   return { from: Math.floor(from / chunk) * chunk, to: Math.ceil(to / chunk) * chunk }
+}
+
+/**
+ * Width (px) of the scrollable lane bodies: the content (frames + tail), or the furthest frame the view has
+ * reached, whichever is further, plus SCROLL_PAD of empty timeline. `reach` only grows (see `reachAfter`), so
+ * scrolling toward the right edge keeps extending it.
+ */
+export function scrollExtent(contentFrames: number, reachFrames: number, ppf: number): number {
+  return Math.ceil(Math.max(contentFrames * ppf + TAIL_PX, reachFrames * ppf) + SCROLL_PAD)
+}
+
+/** Furthest frame reached after showing [from, to) (monotonic, quantized so it changes rarely). */
+export function reachAfter(prev: number, to: number, chunk = 64): number {
+  return Math.max(prev, Math.ceil(to / chunk) * chunk)
+}
+
+/** Frame under a body x (px from the lane start). Unbounded on the right: frames past the content exist too. */
+export function frameAtX(x: number, ppf: number): number {
+  return Math.max(0, Math.floor(x / ppf))
+}
+
+/** Nearest frame boundary to a body x (markers sit on frame boundaries). */
+export function boundaryAtX(x: number, ppf: number): number {
+  return Math.max(0, Math.round(x / ppf))
+}
+
+/** Marker time (seconds) → project frame (0-based), and back. */
+export function timeToFrame(time: number, fps: number): number {
+  return Math.max(0, Math.round(time * fps))
+}
+export function frameToTime(frame: number, fps: number): number {
+  return Math.max(0, Math.round(frame)) / fps
+}
+
+export interface TickModel {
+  frame: number
+  /** Ruler label: 1-based frame number within its shot. */
+  label: number
+  /** First frame of a shot. */
+  major: boolean
+}
+
+/**
+ * Ruler ticks in [from, to] frames. Frames are numbered 1-based within each shot; the last shot's numbering
+ * continues past the end of the content (the timeline is endless). Labels land on multiples of `step`.
+ */
+export function rulerTicks(starts: number[], lens: number[], from: number, to: number, step: number): TickModel[] {
+  const out: TickModel[] = []
+  const n = Math.max(1, starts.length)
+  for (let si = 0; si < n; si++) {
+    const s0 = starts[si] ?? 0
+    const last = si === n - 1
+    const len = last ? Infinity : (lens[si] ?? 0)
+    if (s0 + len <= from || s0 > to) continue
+    const k0 = Math.max(0, from - s0)
+    const k1 = Math.min(len - 1, to - s0)
+    if (k0 === 0) out.push({ frame: s0, label: 1, major: true })
+    const first = Math.max(step - 1, Math.ceil((k0 + 1) / step) * step - 1)
+    for (let k = first; k <= k1; k += step) if (k !== 0) out.push({ frame: s0 + k, label: k + 1, major: false })
+  }
+  return out
+}
+
+/** Where a project frame falls: shot index and 1-based frame number in that shot (as the ruler shows it). */
+export function frameInShot(starts: number[], frame: number): { shotIndex: number; number: number } {
+  const shotIndex = shotIndexAt(starts, frame)
+  return { shotIndex, number: frame - (starts[shotIndex] ?? 0) + 1 }
+}
+
+/** "90", or "S2 · 5" when there are several shots (the ruler restarts its numbering per shot). */
+export function frameReadout(starts: number[], frame: number): string {
+  const { shotIndex, number } = frameInShot(starts, frame)
+  return starts.length > 1 ? `S${shotIndex + 1} · ${number}` : String(number)
 }
 
 export function clampPpf(v: number): number {

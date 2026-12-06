@@ -9,9 +9,11 @@
  *            Track 1 at the bottom and the others above it in order and you get the final picture back.
  */
 import type { FrameAsset, Id, Project } from '@shared/project'
+import { shotStarts } from '@shared/project'
 import { fileUrl, joinPath } from '@shared/ipc'
-import type { EncodeJob } from '@shared/exporting'
+import { audioMix, type AudioMix, type EncodeJob } from '@shared/exporting'
 import { absPath } from '@/state/projectStore'
+import { clipAsset } from '@/audio/audioOps'
 import { buildPlan, laneCount, planLength, stepAssets, type PlanRange, type PlanStep } from './plan'
 import { ExportRenderer } from './exportRenderer'
 
@@ -69,6 +71,21 @@ export function outputSize(p: Project, steps: PlanStep[], size: 'source' | numbe
   const sourceEdge = a && isRawAsset(a) ? PREVIEW_EDGE : Math.max(aw, ah)
   const edge = size === 'source' ? sourceEdge : size
   return aw >= ah ? { w: even(edge), h: even((edge * ah) / aw) } : { w: even((edge * aw) / ah), h: even(edge) }
+}
+
+/**
+ * Sound of the unmuted audio lanes over the export range (a single shot starts at that shot's time),
+ * exactly `frames` long at the project fps.
+ */
+export function exportAudioMix(p: Project, range: PlanRange, frames: number): AudioMix {
+  const startFrame = range.shotIndex !== undefined ? (shotStarts(p)[range.shotIndex] ?? 0) : 0
+  const lanes = new Map(p.audioLanes.map((l) => [l.id, l]))
+  const clips = p.audioClips.flatMap((c) => {
+    const lane = lanes.get(c.laneId)
+    if (!lane || lane.muted) return []
+    return [{ file: absPath(c.file), start: c.start, offset: c.offset, duration: c.duration, gain: lane.gain, channels: clipAsset(p, c)?.channels ?? 2 }]
+  })
+  return audioMix(clips, startFrame / p.fps, frames / p.fps)
 }
 
 /** Decoded images, resized to the output size, with a small LRU so holds/splits don't re-decode. */
@@ -160,7 +177,7 @@ export async function runExport(
     if (opt.mode === 'video' || opt.mode === 'images') {
       const job: EncodeJob =
         opt.mode === 'video'
-          ? { kind: opt.videoFormat, out: opt.out, w, h, fps: p.fps, quality: CRF[opt.quality] }
+          ? { kind: opt.videoFormat, out: opt.out, w, h, fps: p.fps, quality: CRF[opt.quality], audio: exportAudioMix(p, opt.range, total) }
           : { kind: opt.imageFormat, out: opt.out, name: opt.name, w, h, fps: p.fps, quality: JPEG_Q[opt.quality] }
       const id = await begin(job)
       let done = 0
@@ -200,7 +217,17 @@ export async function runExport(
         await end(matte)
         outputs.push(colorDir, matteDir)
       }
-      await window.mrow.fs.writeFile(joinPath(opt.out, 'README.txt'), new TextEncoder().encode(premiereNotes(p, lanes, w, h)).buffer as ArrayBuffer)
+      // The sound mix next to the sequences (same length), for the editor.
+      const audio = exportAudioMix(p, opt.range, total)
+      if (audio.inputs.length) {
+        const wav = joinPath(opt.out, 'Audio.wav')
+        await end(await begin({ kind: 'wav', out: wav, w, h, fps: p.fps, audio }))
+        outputs.push(wav)
+      }
+      await window.mrow.fs.writeFile(
+        joinPath(opt.out, 'README.txt'),
+        new TextEncoder().encode(premiereNotes(p, lanes, w, h, audio.inputs.length > 0)).buffer as ArrayBuffer
+      )
     }
     return outputs
   } catch (e) {
@@ -212,7 +239,7 @@ export async function runExport(
   }
 }
 
-function premiereNotes(p: Project, lanes: number, w: number, h: number): string {
+function premiereNotes(p: Project, lanes: number, w: number, h: number, audio: boolean): string {
   const names = Array.from({ length: lanes }, (_, i) => `Track ${i + 1}`)
   return [
     `${p.name}: per-track export (${w}x${h}, ${p.fps} fps)`,

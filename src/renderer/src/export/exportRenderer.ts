@@ -1,7 +1,8 @@
 /**
  * Offscreen WebGL2 renderer for export. Draws one plan step at the output size and reads it back as
- * top-down RGBA bytes. Uses the same split math as the viewer (gl/shaders.ts `stitched`): soft side
- * membership per line (smoothstep over the feather, measured in image widths), region weight = product.
+ * top-down RGBA bytes. Uses the same split math as the viewer (gl/shaders.ts SPLIT_GLSL, shared with
+ * `stitched`): soft side membership per polyline (smoothstep over the feather on the signed distance,
+ * in image widths), region weight = product.
  *
  * Modes:
  *  - 'final': the stitched picture (black where nothing exists).
@@ -13,7 +14,7 @@
  * of the final pixel comes from track j.
  */
 import type { PlanStep } from './plan'
-import { MAX_LINES, MAX_REGIONS } from '@/gl/shaders'
+import { MAX_LINES, MAX_REGIONS, SPLIT_GLSL, uploadSplitLines } from '@/gl/shaders'
 
 const SLOTS = 8
 
@@ -36,10 +37,7 @@ uniform int u_mode;        // 0 final, 1 lane color + alpha, 2 matte
 uniform int u_target;      // lane for modes 1 / 2
 uniform int u_targetSlot;  // texture slot of the lane's own image (mode 1)
 uniform float u_aspect;
-uniform int u_lineCount;
-uniform vec2 u_lineA[${MAX_LINES}];
-uniform vec2 u_lineB[${MAX_LINES}];
-uniform float u_feather[${MAX_LINES}];
+${SPLIT_GLSL}
 uniform int u_regionCount;
 uniform int u_regionMask[${MAX_REGIONS}];
 uniform int u_regionSlot[${MAX_REGIONS}];
@@ -56,12 +54,7 @@ void main() {
   vec2 p = vec2(uv.x, uv.y / u_aspect);
   for (int l = 0; l < ${MAX_LINES}; l++) {
     if (l >= u_lineCount) break;
-    vec2 a = vec2(u_lineA[l].x, u_lineA[l].y / u_aspect);
-    vec2 b = vec2(u_lineB[l].x, u_lineB[l].y / u_aspect);
-    vec2 d = b - a;
-    float dist = (d.x * (p.y - a.y) - d.y * (p.x - a.x)) / max(length(d), 1e-6);
-    float f = u_feather[l];
-    side[l] = f > 1e-5 ? smoothstep(-0.5 * f, 0.5 * f, dist) : (dist >= 0.0 ? 1.0 : 0.0);
+    side[l] = splitSoftSide(l, p);
   }
   vec3 acc = vec3(0.0);
   float wsum = 0.0, wTarget = 0.0, wBelow = 0.0;
@@ -192,17 +185,11 @@ export class ExportRenderer {
       gl.activeTexture(gl.TEXTURE0 + i)
       gl.bindTexture(gl.TEXTURE_2D, (slots[i] && this.textures.get(slots[i])) || null)
     }
-    const lines = step.lines.slice(0, MAX_LINES)
     gl.uniform1i(this.u('u_mode'), mode === 'final' ? 0 : mode === 'lane' ? 1 : 2)
     gl.uniform1i(this.u('u_target'), lane)
     gl.uniform1i(this.u('u_targetSlot'), Math.max(0, targetSlot))
     gl.uniform1f(this.u('u_aspect'), this.w / this.h)
-    gl.uniform1i(this.u('u_lineCount'), lines.length)
-    if (lines.length) {
-      gl.uniform2fv(this.u('u_lineA'), lines.flatMap((l) => [l.a.x, l.a.y]))
-      gl.uniform2fv(this.u('u_lineB'), lines.flatMap((l) => [l.b.x, l.b.y]))
-      gl.uniform1fv(this.u('u_feather'), lines.map((l) => l.feather))
-    }
+    uploadSplitLines(gl, (name) => this.u(name), step.lines)
     gl.uniform1i(this.u('u_regionCount'), regions.length)
     if (regions.length) {
       gl.uniform1iv(this.u('u_regionMask'), regions.map((r) => r.mask))

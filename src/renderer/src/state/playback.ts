@@ -102,6 +102,8 @@ let range: PlayRange = { start: 0, end: 0 }
 let lastFrame = -1
 let liveFrame = -1
 let prevView: ViewMode = 'live'
+/** Bumped whenever the clock restarts (play, scrub while playing) so followers (audio) re-sync. */
+let epoch = 0
 
 const now = (): number => (typeof performance !== 'undefined' ? performance.now() : Date.now())
 
@@ -114,6 +116,7 @@ function begin(mode: Exclude<PlaybackMode, 'idle'>, from: number): void {
   usePlaybackStore.setState({ mode })
   startFrame = from
   lastFrame = -1
+  epoch++
   t0 = now()
   useUiStore.getState().set({ playing: true, viewMode: 'frame', previewAssetId: null })
   setPlayhead(from)
@@ -133,6 +136,7 @@ function tick(time: number): void {
   if (lastFrame >= 0 && ph !== lastFrame) {
     startFrame = Math.max(range.start, Math.min(range.end - 1, ph))
     t0 = time
+    epoch++
   }
   const loop = usePlaybackStore.getState().loop
   const { frame, done } = playbackFrame((time - t0) / 1000, p.fps, startFrame, range, loop)
@@ -149,6 +153,31 @@ function tick(time: number): void {
     return
   }
   raf = requestAnimationFrame(tick)
+}
+
+export interface PlaybackClock {
+  /** Changes when playback (re)starts from a new position. */
+  epoch: number
+  /** Exact (fractional) position on the project timeline, seconds. */
+  sec: number
+  /** Played range, seconds. */
+  rangeStart: number
+  rangeEnd: number
+}
+
+/**
+ * The running playback clock (null when idle). The frame clock is the master: audio playback follows it
+ * (audio/audioPlayback.ts), so what you see and hear can't drift apart.
+ */
+export function playbackClock(): PlaybackClock | null {
+  const p = project()
+  if (!p || usePlaybackStore.getState().mode === 'idle' || !raf) return null
+  const len = range.end - range.start
+  if (len <= 0) return null
+  const first = Math.max(range.start, Math.min(range.end - 1, startFrame))
+  let off = first - range.start + Math.max(0, (now() - t0) / 1000) * p.fps
+  if (off >= len) off = usePlaybackStore.getState().loop ? off % len : len
+  return { epoch, sec: (range.start + off) / p.fps, rangeStart: range.start / p.fps, rangeEnd: range.end / p.fps }
 }
 
 /** Plays from the playhead (restarts from the range start if at its end). */

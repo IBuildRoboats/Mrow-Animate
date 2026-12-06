@@ -101,7 +101,8 @@
 /* Tiles */
 .cam-tiles {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  /* minmax(0, …): long values (e.g. white balance names) never widen the columns. */
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   gap: 6px;
   margin: 6px 0 8px;
 }
@@ -112,6 +113,8 @@
   border-radius: var(--radius-lg);
   padding: 6px 22px 6px 9px;
   min-height: 56px;
+  min-width: 0;
+  overflow: hidden;
 }
 .cam-tile:hover {
   border-color: var(--text-3);
@@ -127,6 +130,8 @@
   text-transform: uppercase;
   letter-spacing: 0.06em;
   color: var(--text-3);
+  min-width: 0;
+  white-space: nowrap;
 }
 .cam-tile-sub {
   border: none;
@@ -138,6 +143,10 @@
   letter-spacing: 0;
   cursor: pointer;
   margin-left: auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 button.cam-tile-sub:hover {
   color: var(--accent);
@@ -167,6 +176,7 @@ button.cam-tile-sub:hover {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+  min-width: 0;
 }
 .cam-tile-unit {
   font-size: var(--fs-sm);
@@ -509,13 +519,14 @@ button.cam-tile-sub:hover {
   background: transparent;
   padding: 0;
   cursor: pointer;
-  border-radius: 11px;
+  border-radius: var(--radius);
 }
 .cam-status:hover .ui-pill,
 .cam-status.open .ui-pill {
   border-color: var(--text-3);
 }
 .cam-status .ui-pill {
+  height: 26px;
   max-width: 280px;
   overflow: hidden;
   text-overflow: ellipsis;

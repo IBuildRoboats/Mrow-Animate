@@ -79,7 +79,7 @@ export function ViewerToolbar(): ReactNode {
           size="sm"
           active={ui.editingSplitLines}
           onClick={() => ui.set({ editingSplitLines: !ui.editingSplitLines })}
-          title="Edit split lines: drag handles, Shift snaps to 15°, click a region to assign a track (Shift+L)"
+          title="Edit split lines: click a line to select it, drag a point or the whole line, right-click a line to add a point (right-click a point to remove it), Shift snaps to 15°, Del deletes the selected line, click a region to assign a track (Shift+L)"
         >
           {ui.editingSplitLines ? 'Editing…' : 'Edit lines'}
         </Button>

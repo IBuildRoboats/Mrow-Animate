@@ -192,7 +192,7 @@ function Tile(props: { label: string; prop?: CameraProperty; format?: Fmt; sub?:
             <span className="cam-tile-sub">{props.sub}</span>
           ))}
       </div>
-      <button ref={anchor} className="cam-tile-value" disabled={!editable} onClick={() => setOpen(!open)}>
+      <button ref={anchor} className="cam-tile-value" disabled={!editable} onClick={() => setOpen(!open)} title={`${main}${unit ? ` ${unit}` : ''}`}>
         <span className="cam-tile-main">{main}</span>
         {unit && <span className="cam-tile-unit">{unit}</span>}
       </button>

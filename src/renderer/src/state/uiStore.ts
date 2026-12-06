@@ -2,7 +2,7 @@
 import { create } from 'zustand'
 import type { Id } from '@shared/project'
 
-export type LibraryTab = 'storyboard' | 'all' | `track:${number}`
+export type LibraryTab = 'storyboard' | 'all' | 'audio' | `track:${number}`
 export type ViewMode = 'live' | 'frame' | 'toggle'
 
 interface UiState {
