@@ -33,7 +33,8 @@ extracted folder in `%LOCALAPPDATA%\electron-builder\Cache\winCodeSign` to `winC
 | **Simulated Camera** | Always available. Useful to try everything without hardware. |
 | **Webcams / HDMI capture cards** | Work out of the box (no bridge needed). |
 | **Canon EOS (EDSDK)** | Needs Canon's EDSDK, which can't be redistributed. Request it free from Canon's developer program, then unzip it into `bridge/vendor/EDSDK/` (see [bridge/README.md](bridge/README.md)) and restart the app. Not yet tested on real hardware. |
-| Nikon / Sony / gphoto2 | Planned (same driver interface). |
+| **USB cameras via gphoto2** (Canon EOS and others) | Built in (libgphoto2 ships with the app). Use **Set up camera** in the Camera panel once per PC. Tested on a Canon EOS 800D / Rebel T7i; other bodies should work but zoom / focus drive are Canon-only for now. |
+| Nikon SDK / Sony SDK | Planned (same driver interface). |
 
 Click the camera pill in the title bar to pick and connect a camera.
 
