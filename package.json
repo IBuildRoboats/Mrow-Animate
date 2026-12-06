@@ -12,7 +12,8 @@
     "bridge:build": "dotnet build bridge/MrowBridge/MrowBridge.csproj -c Debug",
     "test": "vitest run",
     "postinstall": "node node_modules/electron/install.js",
-    "predev": "npm run bridge:build"
+    "predev": "npm run bridge:build",
+    "dist:win": "node scripts/package-win.mjs"
   },
   "dependencies": {
     "ffmpeg-static": "^5.2.0",
@@ -28,12 +29,15 @@
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.1",
     "electron": "^45.6.1",
+    "electron-builder": "^26.0.12",
     "electron-vite": "^6.0.0",
     "typescript": "^7.0.2",
     "vite": "^8.4.1",
     "vitest": "^5.1.2"
   },
   "allowScripts": {
-    "ffmpeg-static@5.2.0": true
-  }
+    "ffmpeg-static@5.2.0": true,
+    "electron-winstaller": false
+  },
+  "author": "Mrow Animate"
 }

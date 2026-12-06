@@ -14,6 +14,18 @@ npm run dev            # starts the app with hot reload
 
 Other scripts: `npm run build` (production bundle), `npm run typecheck`, `npm test`.
 
+## Install on another PC
+
+`npm run dist:win` builds `release/Mrow Animate Setup <version>.exe` (installer) and
+`release/Mrow Animate <version> Portable.exe` (runs without installing). Both include everything:
+the camera bridge (self-contained, no .NET needed), libgphoto2 (from `bridge/vendor/gphoto2`) and ffmpeg.
+The exes aren't code-signed, so Windows SmartScreen asks first: **More info → Run anyway**.
+On the new PC, plug the camera in and use **Set up camera** in the Camera panel once (one admin prompt).
+
+If electron-builder fails with "Cannot create symbolic link" while unpacking `winCodeSign`, rename the
+extracted folder in `%LOCALAPPDATA%\electron-builder\Cache\winCodeSign` to `winCodeSign-2.6.0`
+(only macOS symlinks failed) or turn on Windows Developer Mode.
+
 ## Cameras
 
 | Camera | Status |

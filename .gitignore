@@ -8,3 +8,5 @@ bridge/vendor/EDSDK*/
 .vs/
 .env
 bridge/vendor/gphoto2/
+build/
+release/

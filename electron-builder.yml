@@ -1,0 +1,32 @@
+# Windows packaging: `npm run dist:win` (scripts/package-win.mjs builds everything first).
+appId: com.mrow.animate
+productName: Mrow Animate
+directories:
+  output: release
+  buildResources: resources
+files:
+  - out/**
+  - package.json
+# ffmpeg must stay a real file on disk (it is spawned, not required).
+asarUnpack:
+  - node_modules/ffmpeg-static/**
+extraResources:
+  # Self-contained camera bridge (no .NET install needed) + bundled libgphoto2 runtime.
+  - from: build/bridge
+    to: bridge
+win:
+  target:
+    - target: nsis
+      arch: [x64]
+    - target: portable
+      arch: [x64]
+  artifactName: ${productName} ${version} ${arch}.${ext}
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  artifactName: ${productName} Setup ${version}.${ext}
+portable:
+  artifactName: ${productName} ${version} Portable.${ext}
+npmRebuild: false
