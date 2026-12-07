@@ -42,6 +42,20 @@ function createWindow(): void {
   // Hidden for good (its shortcuts, e.g. dev tools, still work).
   mainWindow.setMenuBarVisibility(false)
   mainWindow.on('ready-to-show', () => mainWindow?.show())
+  // Never stay invisible: if the page hasn't painted after a few seconds (dev server slow or stuck, load error),
+  // show the window anyway so the problem is visible, and say why in the terminal.
+  const win = mainWindow
+  const showAnyway = setTimeout(() => {
+    if (win.isDestroyed() || win.isVisible()) return
+    console.warn(`[main] page not ready after 8 s (${win.webContents.getURL() || 'nothing loaded'}): showing the window anyway`)
+    win.show()
+  }, 8000)
+  win.on('show', () => clearTimeout(showAnyway))
+  win.webContents.on('did-fail-load', (_e, code, desc, url) => {
+    console.error(`[main] page failed to load: ${desc} (${code}) ${url}`)
+    if (!win.isVisible()) win.show()
+  })
+  win.webContents.on('render-process-gone', (_e, d) => console.error(`[main] page process ended: ${d.reason} (exit ${d.exitCode})`))
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
     void shell.openExternal(url)
     return { action: 'deny' }
