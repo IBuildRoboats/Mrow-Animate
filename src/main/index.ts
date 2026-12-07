@@ -19,6 +19,17 @@ protocol.registerSchemesAsPrivileged([
 let mainWindow: BrowserWindow | null = null
 const bridge = new BridgeManager()
 
+/**
+ * Show the window in front of everything. Windows won't let an app launched in the background take the
+ * foreground (it opened behind the terminal / editor it was started from), so pin it on top for a moment.
+ */
+function bringToFront(win: BrowserWindow): void {
+  win.show()
+  win.setAlwaysOnTop(true)
+  win.focus()
+  win.setAlwaysOnTop(false)
+}
+
 function createWindow(): void {
   mainWindow = new BrowserWindow({
     width: 1600,
@@ -41,19 +52,19 @@ function createWindow(): void {
 
   // Hidden for good (its shortcuts, e.g. dev tools, still work).
   mainWindow.setMenuBarVisibility(false)
-  mainWindow.on('ready-to-show', () => mainWindow?.show())
+  mainWindow.on('ready-to-show', () => mainWindow && bringToFront(mainWindow))
   // Never stay invisible: if the page hasn't painted after a few seconds (dev server slow or stuck, load error),
   // show the window anyway so the problem is visible, and say why in the terminal.
   const win = mainWindow
   const showAnyway = setTimeout(() => {
     if (win.isDestroyed() || win.isVisible()) return
     console.warn(`[main] page not ready after 8 s (${win.webContents.getURL() || 'nothing loaded'}): showing the window anyway`)
-    win.show()
+    bringToFront(win)
   }, 8000)
   win.on('show', () => clearTimeout(showAnyway))
   win.webContents.on('did-fail-load', (_e, code, desc, url) => {
     console.error(`[main] page failed to load: ${desc} (${code}) ${url}`)
-    if (!win.isVisible()) win.show()
+    if (!win.isVisible()) bringToFront(win)
   })
   win.webContents.on('render-process-gone', (_e, d) => console.error(`[main] page process ended: ${d.reason} (exit ${d.exitCode})`))
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
@@ -83,8 +94,7 @@ if (!firstInstance) {
 app.on('second-instance', () => {
   if (!mainWindow) return
   if (mainWindow.isMinimized()) mainWindow.restore()
-  mainWindow.show()
-  mainWindow.focus()
+  bringToFront(mainWindow)
 })
 
 app.whenReady().then(() => {
