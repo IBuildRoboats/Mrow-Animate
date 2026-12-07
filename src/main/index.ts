@@ -59,7 +59,22 @@ function createWindow(): void {
   }
 }
 
+// One copy at a time: two would fight over the USB camera and the same settings / cache folder. Launching again
+// brings the open window to the front instead. Dev-automation runs (MROW_DEV_SCRIPT) may run alongside.
+const firstInstance = !!process.env['MROW_DEV_SCRIPT'] || app.requestSingleInstanceLock()
+if (!firstInstance) {
+  console.log('Mrow Animate is already running: focusing that window instead.')
+  app.quit()
+}
+app.on('second-instance', () => {
+  if (!mainWindow) return
+  if (mainWindow.isMinimized()) mainWindow.restore()
+  mainWindow.show()
+  mainWindow.focus()
+})
+
 app.whenReady().then(() => {
+  if (!firstInstance) return
   // mrow-file:///D:/path/file.jpg -> local file
   protocol.handle(FILE_PROTOCOL, async (req) => {
     const url = new URL(req.url)
