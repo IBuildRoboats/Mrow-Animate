@@ -164,6 +164,13 @@ multiply on the GPU, so playback costs nothing extra.
 
 ## Layout
 
+The top bar replaces the Windows title bar: logo, app name and the menus (File, Edit, View, Playback, Tools,
+Window, Help), with the usual minimize / maximize / close buttons on the right (drag the bar to move the window,
+double-click it to maximize). Menu items that have a shortcut run that shortcut, and are greyed out where it
+doesn't apply. Open a menu with a click, then hover or use the arrow keys and Enter; Esc closes it. The menus are
+listed in `src/renderer/src/app/windowBar/appMenus.ts` (edit that list to add, remove or reorder items).
+Help > Keyboard Shortcuts lists every shortcut that works on the current screen.
+
 Drag the edge between the library and the viewer, between the viewer and the camera column, or the top edge
 of the timeline to resize those panels (double-click an edge to reset it). Sizes are remembered across
 restarts. The viewer always keeps a usable minimum size; in a small window the side panels shrink to fit.

@@ -126,7 +126,11 @@ export interface MrowApi {
     onStatus(cb: (s: BridgeStatus) => void): () => void
   }
   window: {
-    setTitle(title: string): void
+    /** Window buttons, text editing (focused input), page zoom, reload / dev tools: see WindowCommand. */
+    command(cmd: WindowCommand): void
+    state(): Promise<WindowState | null>
+    /** Maximize / full-screen changes. Returns an unsubscribe function. */
+    onState(cb: (s: WindowState) => void): () => void
   }
   /** Dev automation (only present when MROW_DEV_SCRIPT is set). */
   dev?: {
@@ -146,4 +150,26 @@ export function joinPath(...parts: string[]): string {
     .map((p, i) => (i === 0 ? p.replace(/[\\/]+$/, '') : p.replace(/^[\\/]+|[\\/]+$/g, '')))
     .join('/')
     .replace(/\\/g, '/')
+}
+
+export type WindowCommand =
+  | 'minimize'
+  | 'maximize'
+  | 'fullScreen'
+  | 'close'
+  | 'cut'
+  | 'copy'
+  | 'paste'
+  | 'selectAll'
+  | 'zoomIn'
+  | 'zoomOut'
+  | 'zoomReset'
+  | 'reload'
+  | 'devTools'
+
+export interface WindowState {
+  maximized: boolean
+  fullScreen: boolean
+  /** App version (package.json). */
+  version: string
 }

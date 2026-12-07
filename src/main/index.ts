@@ -1,7 +1,7 @@
 import { app, BrowserWindow, ipcMain, net, protocol, shell, dialog } from 'electron'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { FILE_PROTOCOL } from '@shared/ipc'
+import { FILE_PROTOCOL, type WindowCommand, type WindowState } from '@shared/ipc'
 import { registerProjectIpc } from './project'
 import { BridgeManager } from './bridge'
 import { registerDevIpc } from './dev'
@@ -30,6 +30,33 @@ function bringToFront(win: BrowserWindow): void {
   win.setAlwaysOnTop(false)
 }
 
+/** Height of the top bar (px): keep in sync with .wb in the renderer's windowBar.css. */
+const WINDOW_BAR_H = 30
+
+function windowState(win: BrowserWindow): WindowState {
+  return { maximized: win.isMaximized(), fullScreen: win.isFullScreen(), version: app.getVersion() }
+}
+
+/** Menu-bar commands (renderer WindowBar): window buttons, text editing in inputs, page zoom, dev tools. */
+function windowCommand(win: BrowserWindow, cmd: WindowCommand): void {
+  const wc = win.webContents
+  switch (cmd) {
+    case 'minimize': return win.minimize()
+    case 'maximize': return win.isMaximized() ? win.unmaximize() : win.maximize()
+    case 'fullScreen': return win.setFullScreen(!win.isFullScreen())
+    case 'close': return win.close()
+    case 'cut': return wc.cut()
+    case 'copy': return wc.copy()
+    case 'paste': return wc.paste()
+    case 'selectAll': return wc.selectAll()
+    case 'zoomIn': return wc.setZoomLevel(Math.min(3, wc.getZoomLevel() + 0.5))
+    case 'zoomOut': return wc.setZoomLevel(Math.max(-3, wc.getZoomLevel() - 0.5))
+    case 'zoomReset': return wc.setZoomLevel(0)
+    case 'reload': return wc.reload()
+    case 'devTools': return wc.toggleDevTools()
+  }
+}
+
 function createWindow(): void {
   mainWindow = new BrowserWindow({
     width: 1600,
@@ -43,6 +70,11 @@ function createWindow(): void {
     ...(app.isPackaged ? {} : { icon: join(__dirname, '../../resources/icon.png') }),
     // No auto-hide: that shows the menu bar whenever Alt is pressed, and Alt+I / Alt+O / Alt+X are play-range keys.
     autoHideMenuBar: false,
+    // Our own top bar (logo, name, menus: renderer WindowBar.tsx) with Windows' own minimize / maximize / close
+    // buttons drawn over its right end (they keep Snap layouts). Colors match the bar (windowBar.css); 1 px short
+    // so the bar's bottom border runs under them.
+    titleBarStyle: 'hidden',
+    titleBarOverlay: { color: '#161210', symbolColor: '#aea195', height: WINDOW_BAR_H - 1 },
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
       sandbox: false,
@@ -66,6 +98,13 @@ function createWindow(): void {
     console.error(`[main] page failed to load: ${desc} (${code}) ${url}`)
     if (!win.isVisible()) bringToFront(win)
   })
+  const sendState = (): void => {
+    if (!win.isDestroyed()) win.webContents.send('window:state', windowState(win))
+  }
+  win.on('maximize', sendState)
+  win.on('unmaximize', sendState)
+  win.on('enter-full-screen', sendState)
+  win.on('leave-full-screen', sendState)
   win.webContents.on('render-process-gone', (_e, d) => console.error(`[main] page process ended: ${d.reason} (exit ${d.exitCode})`))
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
     void shell.openExternal(url)
@@ -127,7 +166,8 @@ app.whenReady().then(() => {
     })
     return r.canceled ? [] : r.filePaths
   })
-  ipcMain.on('window:setTitle', (_e, title: string) => mainWindow?.setTitle(title))
+  ipcMain.handle('window:state', () => (mainWindow ? windowState(mainWindow) : null))
+  ipcMain.on('window:command', (_e, cmd: WindowCommand) => mainWindow && windowCommand(mainWindow, cmd))
   if (process.env['MROW_DEV_SCRIPT']) registerDevIpc(() => mainWindow)
 
   bridge.registerIpc(() => mainWindow)

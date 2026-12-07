@@ -76,15 +76,66 @@ function isTyping(t: EventTarget | null): boolean {
   return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || el.isContentEditable
 }
 
+/** Runs the handlers for a combo, newest first; a handler returning false passes it on. True if one handled it. */
+function dispatch(defs: HotkeyDef[], e: KeyboardEvent): boolean {
+  for (let i = defs.length - 1; i >= 0; i--) {
+    const def = defs[i]
+    if (e.repeat && !def.repeat) return true
+    if (def.handler(e) !== false) return true
+  }
+  return false
+}
+
 window.addEventListener('keydown', (e) => {
   if (isTyping(e.target)) return
   const defs = registry.get(comboOf(e))
   if (!defs?.length) return
   e.preventDefault()
-  // Most recently registered wins; a handler returning false passes the key down the stack.
-  for (let i = defs.length - 1; i >= 0; i--) {
-    const def = defs[i]
-    if (e.repeat && !def.repeat) return
-    if (def.handler(e) !== false) return
-  }
+  dispatch(defs, e)
 })
+
+/** True if something on screen handles this combo right now (menu items use it to grey themselves out). */
+export function hasHotkey(combo: string): boolean {
+  return !!registry.get(normalize(combo))?.length
+}
+
+/** Runs a combo's handler as if the keys were pressed (menu items). False if nothing handles it. */
+export function runHotkey(combo: string): boolean {
+  const key = normalize(combo)
+  const defs = registry.get(key)
+  if (!defs?.length) return false
+  const parts = key.split('+')
+  const e = new KeyboardEvent('keydown', {
+    code: parts[parts.length - 1],
+    ctrlKey: parts.includes('Ctrl'),
+    shiftKey: parts.includes('Shift'),
+    altKey: parts.includes('Alt')
+  })
+  return dispatch([...defs], e)
+}
+
+const KEY_NAMES: Record<string, string> = {
+  Escape: 'Esc',
+  Delete: 'Del',
+  Backspace: 'Backspace',
+  ArrowLeft: '←',
+  ArrowRight: '→',
+  ArrowUp: '↑',
+  ArrowDown: '↓',
+  Equal: '=',
+  Minus: '-',
+  Comma: ',',
+  Period: '.',
+  NumpadAdd: 'Num +',
+  NumpadSubtract: 'Num -',
+  NumpadEnter: 'Num Enter',
+  NumpadDecimal: 'Num .'
+}
+
+/** Combo as people read it: "Ctrl+Shift+Z", "Shift+→", "Num 0". */
+export function comboLabel(combo: string): string {
+  return normalize(combo)
+    .split('+')
+    .map((k) => KEY_NAMES[k] ?? k.replace(/^Key|^Digit/, '').replace(/^Numpad(\d)$/, 'Num $1'))
+    .join('+')
+}

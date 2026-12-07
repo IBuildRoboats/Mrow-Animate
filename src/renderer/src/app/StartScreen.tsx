@@ -36,7 +36,7 @@ export function StartScreen(): ReactNode {
 
         <div className="start-section">New project</div>
         <div className="start-new">
-          <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Project name" />
+          <input autoFocus value={name} onFocus={(e) => e.currentTarget.select()} onChange={(e) => setName(e.target.value)} placeholder="Project name" />
           <Button variant="primary" onClick={() => guard(async () => opened(await window.mrow.project.create(name)))}>
             Create…
           </Button>

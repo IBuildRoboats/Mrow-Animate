@@ -1,0 +1,195 @@
+/* Top bar (WindowBar.tsx). Windows' own min / max / close buttons sit over its right end: main/index.ts
+   titleBarOverlay, whose color must match --wb-bg and whose height is the bar's height minus the bottom border. */
+.wb {
+  --wb-bg: #161210;
+  flex: none;
+  height: 30px;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding-left: 8px;
+  /* Leave room for the window buttons (their area comes from Chromium; 3 × 46 px if unknown). */
+  padding-right: calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, calc(100vw - 138px)));
+  background: var(--wb-bg);
+  border-bottom: 1px solid var(--border);
+  position: relative;
+  z-index: 800;
+  -webkit-app-region: drag;
+}
+/* While a menu is open the whole bar takes clicks (a click on the empty part closes the menu). */
+.wb.open {
+  -webkit-app-region: no-drag;
+}
+.wb-logo {
+  width: 18px;
+  height: 18px;
+  border-radius: 4px;
+  pointer-events: none;
+}
+.wb-name {
+  margin: 0 10px 0 6px;
+  color: var(--text-2);
+  font-weight: 600;
+  white-space: nowrap;
+}
+.wb-menus {
+  display: flex;
+  align-items: center;
+  -webkit-app-region: no-drag;
+}
+.wb-menu {
+  position: relative;
+}
+.wb-title {
+  height: 22px;
+  padding: 0 8px;
+  border: none;
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--text-2);
+  cursor: default;
+}
+.wb-title:hover,
+.wb-title.on {
+  background: var(--panel-3);
+  color: var(--text);
+}
+.wb-fill {
+  flex: 1;
+  align-self: stretch;
+}
+
+/* Dropdowns reuse the context-menu look (.cm, timeline/menu.css). */
+.cm.wb-drop {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  min-width: 230px;
+}
+.wb-row {
+  position: relative;
+}
+.wb-item {
+  width: 100%;
+  cursor: default;
+}
+.wb-item.hot:not(:disabled) {
+  background: var(--accent-soft);
+  color: var(--text);
+}
+.wb-arrow {
+  color: var(--text-3);
+  margin-left: 16px;
+}
+.cm.wb-sub {
+  position: absolute;
+  top: -5px;
+  left: calc(100% + 4px);
+  min-width: 260px;
+  max-width: 560px;
+}
+.wb-sub .cm-hint {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 320px;
+}
+
+/* Help dialogs */
+.wb-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 950;
+  background: rgba(0, 0, 0, 0.55);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.wb-dialog {
+  max-height: calc(100vh - 80px);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  background: var(--panel);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-lg);
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.6);
+  padding: 14px 16px 16px;
+}
+.wb-dialog-head {
+  display: flex;
+  align-items: center;
+  font-size: var(--fs-lg);
+}
+.wb-dialog-head b {
+  flex: 1;
+}
+.wb-dialog-x {
+  border: none;
+  background: transparent;
+  color: var(--text-3);
+  width: 24px;
+  height: 24px;
+  border-radius: var(--radius);
+  cursor: pointer;
+}
+.wb-dialog-x:hover {
+  background: var(--panel-3);
+  color: var(--text);
+}
+.wb-shortcuts {
+  width: min(620px, calc(100vw - 32px));
+}
+.wb-note {
+  font-size: var(--fs-sm);
+}
+.wb-keys {
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+}
+.wb-key-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 26px;
+  padding: 2px 4px;
+  border-bottom: 1px solid var(--border);
+}
+.wb-key-row > span:first-child {
+  flex: 1;
+}
+.wb-kbds {
+  display: flex;
+  gap: 4px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+.wb-kbds kbd {
+  font-family: var(--font);
+  font-size: var(--fs-sm);
+  padding: 1px 6px;
+  border: 1px solid var(--border-strong);
+  border-bottom-width: 2px;
+  border-radius: var(--radius);
+  background: var(--panel-2);
+  white-space: nowrap;
+}
+.wb-about {
+  width: 340px;
+}
+.wb-about-body {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+.wb-about-body img {
+  width: 64px;
+  height: 64px;
+  border-radius: 12px;
+}
+.wb-about-name {
+  font-size: 16px;
+  font-weight: 600;
+  margin-bottom: 2px;
+}

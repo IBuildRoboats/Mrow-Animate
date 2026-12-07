@@ -374,7 +374,10 @@ export async function runDevScript(): Promise<void> {
       } else if ('camProp' in s) await cameraActions.setProperty(s.camProp.id, s.camProp.value)
       else if ('viewerClick' in s) await viewerDrag({ from: s.viewerClick, to: s.viewerClick })
       else if ('key' in s) {
-        window.dispatchEvent(new KeyboardEvent('keydown', { code: s.key, key: s.key, shiftKey: !!s.shift, altKey: !!s.alt, ctrlKey: !!s.ctrl, bubbles: true }))
+        // From the focused element, like a real key press (window capture listeners such as open menus see it first).
+        ;(document.activeElement ?? document.body).dispatchEvent(
+          new KeyboardEvent('keydown', { code: s.key, key: s.key, shiftKey: !!s.shift, altKey: !!s.alt, ctrlKey: !!s.ctrl, bubbles: true })
+        )
         await sleep(50)
       } else if ('deflicker' in s) updateDeflicker(s.deflicker)
       else if ('lumaIdle' in s) {

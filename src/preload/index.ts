@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron'
-import type { BridgeStatus, MrowApi } from '@shared/ipc'
+import type { BridgeStatus, MrowApi, WindowState } from '@shared/ipc'
 
 const api: MrowApi = {
   project: {
@@ -53,7 +53,13 @@ const api: MrowApi = {
     }
   },
   window: {
-    setTitle: (title) => ipcRenderer.send('window:setTitle', title)
+    command: (cmd) => ipcRenderer.send('window:command', cmd),
+    state: () => ipcRenderer.invoke('window:state'),
+    onState: (cb) => {
+      const h = (_e: unknown, s: WindowState): void => cb(s)
+      ipcRenderer.on('window:state', h)
+      return () => ipcRenderer.removeListener('window:state', h)
+    }
   },
   dev: process.env['MROW_DEV_SCRIPT']
     ? {

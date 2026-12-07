@@ -3,6 +3,7 @@ import { useEffect } from 'react'
 import { useProjectStore } from '@/state/projectStore'
 import { StartScreen } from './StartScreen'
 import { Editor } from './Editor'
+import { WindowBar } from './windowBar/WindowBar'
 import { runDevScript } from './devAutomation'
 import { initLiveViewIdle } from '@/camera/liveViewIdle'
 import { initUnusedNames } from '@/state/unusedNames'
@@ -18,8 +19,10 @@ export function App(): ReactNode {
   useEffect(() => initUnusedNames(), [])
   // Deflicker: measure each frame's brightness once, in the background (app-wide).
   useEffect(() => initFrameLuma(), [])
-  useEffect(() => {
-    window.mrow.window.setTitle(name ? `${name} — Mrow Animate` : 'Mrow Animate')
-  }, [name])
-  return name ? <Editor /> : <StartScreen />
+  return (
+    <div className="app-shell">
+      <WindowBar />
+      <div className="app-body">{name ? <Editor /> : <StartScreen />}</div>
+    </div>
+  )
 }
