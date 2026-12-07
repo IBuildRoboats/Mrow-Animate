@@ -5,7 +5,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { shotLength, TRACK_COLORS } from '@shared/project'
 import { useProjectStore, getProject } from '@/state/projectStore'
-import { activeShot, onionLayers, shotAt, useProject } from '@/state/selectors'
+import { activeShot, onionLayers, pinnedOnionLayers, shotAt, useProject } from '@/state/selectors'
 import { updateGuides, updateOnion } from '@/state/actions'
 import { useUiStore } from '@/state/uiStore'
 import { useCameraStore } from '@/state/cameraStore'
@@ -396,6 +396,9 @@ function Hud(props: {
   const playing = useUiStore((s) => s.playing)
   const { mode, showing } = props
   const o = project.session.onion
+  // Same rule as the viewer engine: pinned frames over a paused captured frame.
+  const pinnedShown =
+    mode === 'frame' && !playing && props.frameScene ? pinnedOnionLayers(project, props.frameScene.assets.map((a) => a.id)).length : 0
 
   // Top-left: source pill + camera + exposure
   let pill: ReactNode
@@ -451,6 +454,13 @@ function Hud(props: {
       {mode !== 'frame' && (
         <div className="lv-hud tr">
           <span className="lv-chip">{onionSummary(o, props.layerCount)}</span>
+        </div>
+      )}
+      {mode === 'frame' && pinnedShown > 0 && (
+        <div className="lv-hud tr">
+          <span className="lv-chip" title="Pinned onion frames over the frame you're viewing (not during playback)">
+            Onion: {pinnedShown} pinned · {Math.round(o.strength * 100)}%
+          </span>
         </div>
       )}
       {preset && (

@@ -409,6 +409,12 @@ export class Compositor {
         if (slots.some((s) => s < 0)) return { drawn: false, pending: true }
         frameSlots.push(...slots)
         sourceSize = { w: fr.assets[0].width, h: fr.assets[0].height }
+        // Pinned onion frames over a captured frame (same blend as over live view).
+        if (input.onion && input.onion.mode !== 'none' && input.onion.assets.length) {
+          const r = this.updateOnion(input.onion)
+          pending ||= r.pending
+          if (r.ready) onionMode = input.onion.mode
+        }
       }
     }
 

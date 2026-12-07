@@ -10,7 +10,7 @@ import { liveFrames } from '@/camera/liveFrames'
 import { useProjectStore } from '@/state/projectStore'
 import { useUiStore } from '@/state/uiStore'
 import { useCameraStore } from '@/state/cameraStore'
-import { onionLayers } from '@/state/selectors'
+import { onionLayers, pinnedOnionLayers } from '@/state/selectors'
 import { prefetchAssetImages } from '@/lib/assetImages'
 import { useViewerStore } from './viewerStore'
 import { frameSceneAt, upcomingAssets } from './scene'
@@ -124,7 +124,12 @@ export class ViewerEngine {
     const liveH = live ? ('videoHeight' in live.image ? live.image.videoHeight : live.image.height) || live.header.h : 0
     const zr = live && live.header.zoom > 1 && live.header.zoomRect ? live.header.zoomRect : null
 
-    const layers = onionLayers(project)
+    const o = project.session.onion
+    const df = project.session.deflicker
+    const scene = mode === 'frame' ? frameSceneAt(project, project.session.playhead, ui.previewAssetId, df?.enabled ? df.radius : 0) : null
+    // Live view: auto + pinned onion. A captured frame (paused): pinned frames only, over that frame.
+    const layers =
+      mode !== 'frame' ? onionLayers(project) : scene && !ui.playing ? pinnedOnionLayers(project, scene.assets.map((a) => a.id)) : []
     const onionAssets: FrameAsset[] = []
     const colors: string[] = []
     for (const l of layers) {
@@ -133,7 +138,6 @@ export class ViewerEngine {
       onionAssets.push(a)
       colors.push(l.color)
     }
-    const o = project.session.onion
 
     let source: RenderInput['source'] = 'none'
     let showing: 'live' | 'frame' | 'onion' | 'empty' = 'empty'
@@ -144,13 +148,13 @@ export class ViewerEngine {
     let nextTick: number | null = null
 
     if (mode === 'frame') {
-      const df = project.session.deflicker
-      const scene = frameSceneAt(project, project.session.playhead, ui.previewAssetId, df?.enabled ? df.radius : 0)
       if (scene) {
         source = 'frames'
         frames = scene
         showing = 'frame'
         aspect = scene.aspect
+        // Flip mode has no blend of its own: pinned frames show as a plain blend over a captured frame.
+        if (onionAssets.length) blend = ({ blend: 'blend', tint: 'tint', difference: 'difference', flip: 'blend' } as const)[o.mode]
         if (ui.playing) {
           const size = fitLongEdge(scene.aspect, FRAME_EDGE)
           prefetchAssetImages(upcomingAssets(project, project.session.playhead, 12), { width: size.w, height: size.h })
@@ -209,7 +213,7 @@ export class ViewerEngine {
         ? { assets: onionAssets, colors, smart: o.smartAverage, mode: blend, strength: o.strength }
         : null,
       onionLayer: showingLayer,
-      crop: zr,
+      crop: mode === 'frame' ? null : zr,
       frames,
       peaking: ui.peaking,
       histogram

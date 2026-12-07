@@ -2,6 +2,7 @@
 import type { Draft } from 'immer'
 import type { AudioAsset, AudioClip, Id, Project } from '@shared/project'
 import { chooseLane } from '@shared/audio'
+import { laneFree, splitClip } from '@shared/audioEdit'
 import { newId } from '@shared/factory'
 import { getProject, mutate, mutateSession } from '@/state/projectStore'
 
@@ -177,6 +178,62 @@ export function removeAudioClips(ids: Id[]): void {
   mutate(ids.length === 1 ? 'Remove audio clip' : `Remove ${ids.length} audio clips`, (d) => {
     d.audioClips = d.audioClips.filter((c) => !gone.has(c.id))
   })
+}
+
+// ---------------------------------------------------------------- clip edits (timeline)
+
+const findClip = (d: { audioClips: AudioClip[] }, id: Id): AudioClip | undefined => d.audioClips.find((c) => c.id === id)
+
+/**
+ * Moves a clip to `start` (seconds) on `laneId` as one undo step. Refused (false) if it would overlap
+ * another clip there.
+ */
+export function moveAudioClip(id: Id, laneId: Id, start: number): boolean {
+  const p = getProject()
+  const c = findClip(p, id)
+  if (!c || !p.audioLanes.some((l) => l.id === laneId)) return false
+  const s = Math.max(0, start)
+  if (c.laneId === laneId && Math.abs(c.start - s) < 1e-9) return true
+  if (!laneFree(p.audioClips, laneId, s, c.duration, id)) return false
+  const lane = p.audioLanes.find((l) => l.id === laneId)!
+  mutate(laneId === c.laneId ? 'Move audio clip' : `Move audio clip to ${lane.name}`, (d) => {
+    const x = findClip(d, id)
+    if (!x) return
+    x.laneId = laneId
+    x.start = s
+    d.audioClips.sort((a, b) => a.start - b.start)
+  })
+  return true
+}
+
+/** Sets a clip's timing after a trim or slip (one undo step). */
+export function setAudioClipTiming(id: Id, t: { start: number; offset: number; duration: number }, label: string): void {
+  const c = findClip(getProject(), id)
+  if (!c) return
+  const same = (a: number, b: number): boolean => Math.abs(a - b) < 1e-9
+  if (same(c.start, t.start) && same(c.offset, t.offset) && same(c.duration, t.duration)) return
+  mutate(label, (d) => {
+    const x = findClip(d, id)
+    if (!x) return
+    x.start = t.start
+    x.offset = t.offset
+    x.duration = t.duration
+    d.audioClips.sort((a, b) => a.start - b.start)
+  })
+}
+
+/** Razor: cuts a clip in two at `at` seconds. Returns the new (right-hand) clip's id, or null. */
+export function splitAudioClip(id: Id, at: number): Id | null {
+  const c = findClip(getProject(), id)
+  if (!c) return null
+  const parts = splitClip(c, at, newId())
+  if (!parts) return null
+  mutate('Cut audio clip', (d) => {
+    const i = d.audioClips.findIndex((x) => x.id === id)
+    if (i < 0) return
+    d.audioClips.splice(i, 1, parts[0], parts[1])
+  })
+  return parts[1].id
 }
 
 /** Project frame -> seconds. Clip starts land on frame boundaries. */

@@ -179,7 +179,7 @@ void main() {
  * u_source: 0 = live texture, 1 = a single onion array layer (toggle / flip), 2 = frame array
  *           (single frame or stitched split-line composite, each region times its deflicker gain),
  *           3 = nothing (black).
- * u_onionMode (only with source 0): 0 none, 1 blend, 2 tint, 3 difference.
+ * u_onionMode (sources 0 and 2): 0 none, 1 blend, 2 tint, 3 difference.
  */
 export const FINAL_FRAG = /* glsl */ `#version 300 es
 precision highp float;
@@ -238,6 +238,26 @@ vec3 stitched(vec2 uv) {
   return wsum > 0.0 ? acc / wsum : applyGain(texture(u_frames, vec3(uv, u_regionSlot[0])).rgb, u_regionGain[0]);
 }
 
+/** Onion composite over the base image (live view, or a captured frame with pinned onion frames). */
+vec3 onionOver(vec3 c, vec2 ouv) {
+  vec4 on = texture(u_onionComp, ouv);
+  if (u_onionMode == 3) {
+    // Difference: amplified |base - onion| over a faint luma copy of the base for orientation.
+    vec3 diff = abs(c - on.rgb);
+    float gain = 2.0 + 10.0 * u_strength;
+    return min(diff * gain, vec3(1.0)) + vec3(0.12 * dot(c, LUMA));
+  }
+  // Ghost boost: where the onion differs from the base, raise its opacity a little so ghosts read.
+  float diff = u_onionMode == 2
+    ? abs(on.a - dot(c, LUMA)) * 1.6
+    : length(on.rgb - c) * 0.577;
+  float boost = smoothstep(0.05, 0.3, diff);
+  float a = u_onionMode == 2
+    ? u_strength * mix(0.45, 1.25, boost)   // tint: light cast on agreeing areas, strong on ghosts
+    : u_strength * (1.0 + 0.3 * boost);
+  return mix(c, on.rgb, clamp(a, 0.0, 0.95));
+}
+
 float lumaAt(vec2 uv) {
   return dot(textureLod(u_live, uv, 0.0).rgb, LUMA);
 }
@@ -248,25 +268,7 @@ void main() {
   vec3 c;
   if (u_source == 0) {
     c = texture(u_live, uv).rgb;
-    if (u_onionMode != 0) {
-      vec4 on = texture(u_onionComp, ouv);
-      if (u_onionMode == 3) {
-        // Difference: amplified |live - onion| over a faint luma copy of live for orientation.
-        vec3 diff = abs(c - on.rgb);
-        float gain = 2.0 + 10.0 * u_strength;
-        c = min(diff * gain, vec3(1.0)) + vec3(0.12 * dot(c, LUMA));
-      } else {
-        // Ghost boost: where the onion differs from live, raise its opacity a little so ghosts read.
-        float diff = u_onionMode == 2
-          ? abs(on.a - dot(c, LUMA)) * 1.6
-          : length(on.rgb - c) * 0.577;
-        float boost = smoothstep(0.05, 0.3, diff);
-        float a = u_onionMode == 2
-          ? u_strength * mix(0.45, 1.25, boost)   // tint: light cast on agreeing areas, strong on ghosts
-          : u_strength * (1.0 + 0.3 * boost);
-        c = mix(c, on.rgb, clamp(a, 0.0, 0.95));
-      }
-    }
+    if (u_onionMode != 0) c = onionOver(c, ouv);
     if (u_peaking) {
       vec2 t = u_liveTexel;
       float tl = lumaAt(uv + vec2(-t.x, -t.y)), tc = lumaAt(uv + vec2(0.0, -t.y)), tr = lumaAt(uv + vec2(t.x, -t.y));
@@ -282,6 +284,7 @@ void main() {
     c = texture(u_onionArr, vec3(ouv, u_layer)).rgb;
   } else if (u_source == 2) {
     c = stitched(uv);
+    if (u_onionMode != 0) c = onionOver(c, ouv);
   } else {
     c = vec3(0.0);
   }

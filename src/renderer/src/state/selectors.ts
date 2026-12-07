@@ -152,6 +152,21 @@ export function onionLayers(p: Project): OnionLayer[] {
   return out
 }
 
+/**
+ * Onion layers shown over a captured frame (viewer not on live view, not playing): the pinned frames only.
+ * The frame being viewed itself is skipped (it would just blend with itself).
+ */
+export function pinnedOnionLayers(p: Project, shownAssetIds: Id[] = []): OnionLayer[] {
+  const { onion } = p.session
+  if (!onion.enabled) return []
+  const out: OnionLayer[] = []
+  onion.pinned.forEach((assetId, i) => {
+    if (!p.assets[assetId] || shownAssetIds.includes(assetId) || out.some((l) => l.assetId === assetId)) return
+    out.push({ assetId, source: 'pinned', order: i, color: assetTrackColor(p, assetId) })
+  })
+  return out
+}
+
 /** Color of the track an asset was originally captured into (falls back to accent-ish grey). */
 export function assetTrackColor(p: Project, assetId: Id): string {
   const a = p.assets[assetId]

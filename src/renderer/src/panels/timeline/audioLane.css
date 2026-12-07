@@ -55,3 +55,56 @@
   top: 8px;
   color: var(--accent);
 }
+
+/* ---------- editing: move / trim (Select), cut (Razor), slip (Slip) ---------- */
+.tl-alane.tool-select .tl-aclip {
+  cursor: grab;
+}
+.tl-alane.tool-razor .tl-aclip {
+  cursor: crosshair;
+}
+.tl-alane.tool-slip .tl-aclip {
+  cursor: ew-resize;
+}
+.tl-aclip-edge {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  z-index: 2;
+  cursor: ew-resize;
+}
+.tl-aclip-edge.start {
+  left: 0;
+}
+.tl-aclip-edge.end {
+  right: 0;
+}
+.tl-aclip:hover .tl-aclip-edge {
+  background: color-mix(in srgb, var(--clip) 55%, transparent);
+}
+/* A clip being dragged may go over the lanes above / below it. */
+.tl-row:has(.tl-aclip.dragging) {
+  z-index: 4;
+}
+.tl-alane:has(.tl-aclip.dragging) {
+  overflow: visible;
+}
+.tl-clip.tl-aclip.dragging {
+  z-index: 3;
+  cursor: grabbing;
+  border-color: var(--accent);
+  box-shadow: 0 2px 10px #0008;
+}
+.tl-clip.tl-aclip.dragging.bad {
+  border-color: var(--danger, #e5484d);
+  opacity: 0.7;
+}
+.tl-aclip-cut {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 0;
+  border-left: 2px solid var(--accent);
+  z-index: 2;
+  pointer-events: none;
+}

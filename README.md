@@ -138,9 +138,16 @@ multiply on the GPU, so playback costs nothing extra.
   Files are copied into the project's `Audio/` folder; anything the app can't play directly (video files,
   AIFF, unusual codecs) is converted to WAV there. WAV gives the most exact lip sync.
 - **Placing**: drag a file from the Audio tab (or straight from Explorer) onto an audio lane. The clip starts
-  on the frame under the cursor and is always the file's full length: add frames to fit it, clips can't
-  be moved or trimmed. If that spot is taken, the clip goes on the next free lane below, or a new lane.
-  Right-click a clip (or select it and press Delete) to remove it.
+  on the frame under the cursor at the file's full length. If that spot is taken, the clip goes on the next
+  free lane below, or a new lane. Right-click a clip (or select it and press Delete) to remove it.
+- **Editing clips** (each edit is one undo step, edges always land on frame boundaries):
+  - **Move** (Select tool, V): drag a clip left / right in whole frames, or up / down onto another audio track.
+    A spot that's taken by another clip turns the clip red and the move is refused.
+  - **Trim** (Select tool): drag a clip's left or right edge. The audio under the other edge stays put; a clip
+    can't grow past its file or into the clip next to it.
+  - **Cut** (Razor, C): a line follows the pointer over a clip; click to cut it in two at that frame. Delete a
+    piece to remove that part of the sound.
+  - **Slip** (Slip, Y): drag a trimmed clip to slide the sound inside it while the clip stays where it is.
 - **Audio tracks**: a new project starts with one **Music** track. Right-click an audio track's name to add
   more, rename or delete one. The small knob next to the name is the track's volume: press and drag up / down
   (Shift = finer), double-click or right-click it for 100%. It works in decibels like a mixer: 100% (0 dB) at the
@@ -160,6 +167,15 @@ multiply on the GPU, so playback costs nothing extra.
 Drag the edge between the library and the viewer, between the viewer and the camera column, or the top edge
 of the timeline to resize those panels (double-click an edge to reset it). Sizes are remembered across
 restarts. The viewer always keeps a usable minimum size; in a small window the side panels shrink to fit.
+
+## Onion skin
+
+Live view shows the last frames before the capture spot (the Onion panel's count) plus any **pinned** frames
+(pin from a frame's or library item's right-click menu; the Onion panel lists and unpins them). When you look at
+a frame that's already captured (the playhead on a frame, not live view), the **pinned frames only** are drawn over
+it, with the same mode and strength, so you can compare any frame with a reference pose. The viewer's top-right
+corner then reads "Onion: N pinned". Not during playback, and never in exports. Flip mode shows them as a
+plain blend there. O / Right Shift turns onion skin off everywhere.
 
 ## Timeline and splits
 
@@ -200,6 +216,7 @@ restarts. The viewer always keeps a usable minimum size; in a small window the s
   shot by whole frames, keeping their timing (handy to offset a duplicate actor). It can't go before the shot start;
   going right can make the shot longer. The frames preview the offset while you drag. Split lines stay where they
   are. One undo step.
+- On audio tracks, Razor cuts just the clip you click and Slip slides the sound inside a clip (see Audio).
 - Esc (or V) goes back to the Select tool.
 
 ## Dev automation
