@@ -1,6 +1,6 @@
 {
   "name": "mrow-animate",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "private": true,
   "description": "Stop-motion capture and editing app with camera tethering, onion skinning and multi-track split shots",
   "main": "./out/main/index.js",
