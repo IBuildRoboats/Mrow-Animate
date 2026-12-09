@@ -4,6 +4,34 @@ Stop-motion capture studio: tethered live view, onion skinning (with smart avera
 "duplicate actor" shots stitched along angled split lines, a Premiere-style timeline and a frame library.
 See [SPEC.md](SPEC.md) for the full product spec and architecture.
 
+## Screenshots
+
+<p align="center"><img src="docs/screenshots/main-window.png" alt="Main window"><br>Main window</p>
+
+<p align="center"><img src="docs/screenshots/timeline.png" alt="Timeline"><br>Timeline</p>
+
+<table>
+  <tr>
+    <td align="center"><img src="docs/screenshots/camera-settings.png" alt="Camera settings"><br>Camera settings</td>
+    <td align="center"><img src="docs/screenshots/focus.png" alt="Focus"><br>Focus</td>
+    <td align="center"><img src="docs/screenshots/onion-skin.png" alt="Onion skin"><br>Onion skin</td>
+  </tr>
+</table>
+
+<table>
+  <tr>
+    <td align="center"><img src="docs/screenshots/capture-styles.png" alt="Capture styles"><br>Capture styles</td>
+    <td align="center"><img src="docs/screenshots/export.png" alt="Export"><br>Export</td>
+  </tr>
+</table>
+
+<table>
+  <tr>
+    <td align="center"><img src="docs/screenshots/library.png" alt="Library" width="260"><br>Library</td>
+    <td align="center"><img src="docs/screenshots/keyboard-shortcuts.png" alt="Keyboard shortcuts" width="400"><br>Keyboard shortcuts</td>
+  </tr>
+</table>
+
 ## Run (Windows)
 
 ```bash
