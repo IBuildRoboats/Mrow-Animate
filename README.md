@@ -85,6 +85,7 @@ a longer focus throw).
 | Space | Play / pause (plays the In / Out range when one is set) |
 | Alt+I / Alt+O / Alt+X | Play range: set In / set Out at the playhead, clear it |
 | 0 / Numpad 0 | Short play: N frames from the playhead (on the LIVE slot: last N frames → live) |
+| Shift+F | Full-screen viewer: the picture and the transport bar fill the screen (also the button next to the sound button, or View > Full-Screen Viewer). Esc or Shift+F leaves |
 | ← / → | Step frame · Shift+←/→ jump shot · Home / End (plays the sound under the frame: audio scrubbing) |
 | O or Right Shift (tap) | Onion skin on/off |
 | F or Numpad . (hold) | Flip through onion frames |

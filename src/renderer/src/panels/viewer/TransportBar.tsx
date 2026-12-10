@@ -1,5 +1,5 @@
 /**
- * Row under the viewer. Left: transport, loop, short play. Centre (under the video): timecode.
+ * Row under the viewer. Left: transport, loop, audio scrub, full-screen viewer, short play. Centre (under the video): timecode.
  * Right: default hold, test shot, capture.
  */
 import { type ReactNode } from 'react'
@@ -11,6 +11,8 @@ import { setDefaultHold } from '@/state/actions'
 import { useUiStore } from '@/state/uiStore'
 import { usePrefsStore } from '@/state/prefsStore'
 import { goEnd, goStart, shortPlay, stepFrame, toggle, usePlaybackHotkeys, usePlaybackStore } from '@/state/playback'
+import { useHotkey } from '@/app/hotkeys'
+import { toggleViewerFullscreen, useViewerFullscreen } from './viewerFullscreen'
 import { IconLoop, IconPause, IconPlay, IconStepBack, IconStepFwd, IconToEnd, IconToStart } from '@/panels/timeline/icons'
 import './transport.css'
 
@@ -23,6 +25,8 @@ export function TransportBar(): ReactNode {
   const shortPlayFrames = useUiStore((s) => s.shortPlayFrames)
   const defaultHold = useProjectStore((s) => s.project?.defaultHold ?? 1)
   const playing = mode === 'play'
+  const fullscreen = useViewerFullscreen((s) => s.on)
+  useHotkey('Shift+KeyF', 'Full-screen viewer on / off (Esc leaves)', () => toggleViewerFullscreen())
 
   return (
     <div className="tb">
@@ -73,6 +77,16 @@ export function TransportBar(): ReactNode {
             onClick={() => usePrefsStore.getState().set({ audioScrub: !audioScrub })}
           >
             <IconScrubAudio on={audioScrub} />
+          </Button>
+          <Button
+            variant="ghost"
+            size="sm"
+            className="tb-full"
+            active={fullscreen}
+            title={fullscreen ? 'Leave full screen (Esc / Shift+F)' : 'Full-screen viewer (Shift+F)'}
+            onClick={() => toggleViewerFullscreen()}
+          >
+            <IconFullscreen on={fullscreen} />
           </Button>
         </div>
         <div className="tb-group tb-short">
@@ -128,6 +142,19 @@ function IconScrubAudio({ on }: { on: boolean }): ReactNode {
     <svg width={14} height={14} viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={1.5}>
       <path d="M2 6h2.5L8 3v10L4.5 10H2z" fill="currentColor" stroke="none" />
       {on ? <path d="M10.5 5.5a3.5 3.5 0 010 5M12.5 3.5a6.3 6.3 0 010 9" /> : <path d="M10.5 6l4 4M14.5 6l-4 4" />}
+    </svg>
+  )
+}
+
+/** Four corner brackets pointing out (enter full screen) or in (leave). */
+function IconFullscreen({ on }: { on: boolean }): ReactNode {
+  return (
+    <svg width={14} height={14} viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={1.5}>
+      {on ? (
+        <path d="M6 2v4H2M10 2v4h4M6 14v-4H2M10 14v-4h4" />
+      ) : (
+        <path d="M2 6V2h4M14 6V2h-4M2 10v4h4M14 10v4h-4" />
+      )}
     </svg>
   )
 }

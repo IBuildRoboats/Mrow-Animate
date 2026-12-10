@@ -111,9 +111,9 @@ function createWindow(): void {
     return { action: 'deny' }
   })
 
-  // Webcam / capture-card access for the webcam driver.
+  // Webcam / capture-card access for the webcam driver; page full screen for the full-screen viewer.
   mainWindow.webContents.session.setPermissionRequestHandler((_wc, permission, cb) => {
-    cb(permission === 'media')
+    cb(permission === 'media' || permission === 'fullscreen')
   })
 
   if (process.env['ELECTRON_RENDERER_URL']) {

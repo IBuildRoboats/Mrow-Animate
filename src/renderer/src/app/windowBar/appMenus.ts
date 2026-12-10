@@ -11,6 +11,7 @@ import { updateGuides, updateOnion } from '@/state/actions'
 import { DEFAULT_PREFS, usePrefsStore } from '@/state/prefsStore'
 import { setTimelineTool, useTimelineTool } from '@/panels/timeline/tools'
 import { pickAndImportAudio } from '@/audio/importAudio'
+import { isViewerFullscreen } from '@/panels/viewer/viewerFullscreen'
 import { comboLabel, hasHotkey, runHotkey } from '../hotkeys'
 
 export type AppMenuItem =
@@ -204,6 +205,7 @@ export function buildMenus(ctx: MenuContext): AppMenu[] {
         { label: 'Zoom Out', shortcut: 'Ctrl+-', run: win('zoomOut') },
         { label: 'Actual Size', shortcut: 'Ctrl+0', run: win('zoomReset') },
         SEP,
+        key('Full-Screen Viewer', 'Shift+KeyF', { checked: open && isViewerFullscreen() }),
         { label: 'Full Screen', shortcut: 'F11', checked: !!ctx.window?.fullScreen, run: win('fullScreen') }
       ]
     },
@@ -212,6 +214,7 @@ export function buildMenus(ctx: MenuContext): AppMenu[] {
       items: [
         key('Play / Pause', 'Space'),
         key('Short Play', 'Digit0'),
+        key('Full-Screen Viewer', 'Shift+KeyF', { checked: open && isViewerFullscreen() }),
         SEP,
         key('Previous Frame', 'ArrowLeft'),
         key('Next Frame', 'ArrowRight'),
