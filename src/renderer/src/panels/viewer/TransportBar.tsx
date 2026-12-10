@@ -79,7 +79,7 @@ export function TransportBar(): ReactNode {
           <Button
             size="sm"
             active={mode === 'short'}
-            title="Short play: last N frames before the live slot, then live (Numpad 0 / 0)"
+            title="Short play: N frames from the playhead; on the live slot, the last N frames then live (Numpad 0 / 0)"
             onClick={() => shortPlay()}
           >
             Short play

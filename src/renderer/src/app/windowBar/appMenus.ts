@@ -211,7 +211,7 @@ export function buildMenus(ctx: MenuContext): AppMenu[] {
       label: 'Playback',
       items: [
         key('Play / Pause', 'Space'),
-        key('Short Play (last frames + live)', 'Digit0'),
+        key('Short Play', 'Digit0'),
         SEP,
         key('Previous Frame', 'ArrowLeft'),
         key('Next Frame', 'ArrowRight'),

@@ -15,12 +15,14 @@ import { newProject, newShot } from '@shared/factory'
 import type { Project } from '@shared/project'
 import { getProject, useProjectStore } from './projectStore'
 import { useUiStore } from './uiStore'
+import { setPlayhead } from './actions'
 import {
   jumpShot,
   liveSlotFrame,
   play,
   playbackFrame,
   shortPlay,
+  shortPlayForwardRange,
   shortPlayRange,
   shotRange,
   stepFrame,
@@ -95,7 +97,8 @@ describe('engine state', () => {
     expect(useUiStore.getState()).toMatchObject({ playing: false, viewMode: 'toggle' })
   })
 
-  it('short play starts N frames before live and returns to live', () => {
+  it('short play from the live slot starts N frames before it and returns to live', () => {
+    setPlayhead(8)
     shortPlay()
     expect(getProject().session.playhead).toBe(2)
     expect(usePlaybackStore.getState().mode).toBe('short')
@@ -103,6 +106,26 @@ describe('engine state', () => {
     expect(usePlaybackStore.getState().mode).toBe('idle')
     expect(useUiStore.getState().viewMode).toBe('live')
     expect(getProject().session.playhead).toBe(8)
+  })
+
+  it('short play from a playhead before the live slot plays forward and returns to the playhead', () => {
+    setPlayhead(3)
+    useUiStore.getState().set({ viewMode: 'frame' })
+    expect(shortPlayForwardRange(getProject(), 6)).toEqual({ start: 3, end: 8 }) // stops at the shot's end
+    expect(shortPlayForwardRange(getProject(), 2)).toEqual({ start: 3, end: 5 })
+    shortPlay()
+    expect(getProject().session.playhead).toBe(3)
+    expect(usePlaybackStore.getState().mode).toBe('short')
+    setPlayhead(6) // playback moved on
+    shortPlay() // toggles off
+    expect(usePlaybackStore.getState().mode).toBe('idle')
+    expect(getProject().session.playhead).toBe(3)
+    expect(useUiStore.getState().viewMode).toBe('frame')
+  })
+
+  it('short play forward is off on the live slot', () => {
+    setPlayhead(8)
+    expect(shortPlayForwardRange(getProject(), 6)).toBeNull()
   })
 
   it('steps frames and jumps shots', () => {

@@ -4,10 +4,11 @@
  * - play / pause / toggle: plays from the playhead. With an In / Out play range (session.playRange) it plays that
  *   range: looping when Loop is on, stopping at Out otherwise. Without one, Loop on = loop the shot under the
  *   playhead, loop off = play to the end of the project and stop.
- * - shortPlay: plays the last `uiStore.shortPlayFrames` frames before the live slot of the active track,
- *   then returns to live view. With loop on it repeats (N frames + one frame of live view) until stopped.
+ * - shortPlay (N = `uiStore.shortPlayFrames`): with the playhead on the live slot of the active track, plays the
+ *   last N frames before it, then returns to live view (loop on: repeats N frames + one frame of live view).
+ *   With the playhead anywhere else, plays the N frames from the playhead and puts the playhead back there.
  * - While playing, `uiStore.playing` is true and the viewer shows frames (viewMode 'frame');
- *   the previous view mode is restored on stop (short play always returns to 'live').
+ *   the previous view mode is restored on stop (short play to the live slot always returns to 'live').
  */
 import { create } from 'zustand'
 import type { Project } from '@shared/project'
@@ -66,6 +67,18 @@ export function shortPlayRange(p: Project, n: number): { range: PlayRange; live:
   const live = liveSlotFrame(p)
   const shotStart = shotStarts(p)[p.shots.indexOf(activeShot(p))] ?? 0
   return { range: { start: Math.max(shotStart, live - Math.max(1, Math.round(n))), end: live }, live }
+}
+
+/**
+ * Short play from a playhead away from the live slot: the `n` frames starting at the playhead (never crossing into
+ * the next shot). Null when the playhead is on the live slot (short play then leads up to live) or nothing follows it.
+ */
+export function shortPlayForwardRange(p: Project, n: number): PlayRange | null {
+  const ph = p.session.playhead
+  if (ph === liveSlotFrame(p)) return null
+  const shot = shotRange(p, shotAt(p, ph).shotIndex)
+  const end = Math.min(shot.end, ph + Math.max(1, Math.round(n)))
+  return end > ph ? { start: ph, end } : null
 }
 
 // ---------------------------------------------------------------- In / Out play range
@@ -164,6 +177,8 @@ let startFrame = 0
 let range: PlayRange = { start: 0, end: 0 }
 let lastFrame = -1
 let liveFrame = -1
+/** Short play from the playhead: where the playhead returns on stop (-1 = short play leads up to live). */
+let shortReturn = -1
 let prevView: ViewMode = 'live'
 /** Bumped whenever the clock restarts (play, scrub while playing) so followers (audio) re-sync. */
 let epoch = 0
@@ -206,7 +221,7 @@ function tick(time: number): void {
   if (frame !== lastFrame) {
     lastFrame = frame
     setPlayhead(frame)
-    if (mode === 'short') {
+    if (mode === 'short' && shortReturn < 0) {
       const view: ViewMode = frame >= liveFrame ? 'live' : 'frame'
       if (useUiStore.getState().viewMode !== view) useUiStore.getState().set({ viewMode: view })
     }
@@ -272,7 +287,10 @@ export function stop(): void {
     if (useUiStore.getState().playing) useUiStore.getState().set({ playing: false })
     return
   }
-  if (mode === 'short') {
+  if (mode === 'short' && shortReturn >= 0) {
+    if (project()) setPlayhead(shortReturn)
+    useUiStore.getState().set({ playing: false, viewMode: prevView })
+  } else if (mode === 'short') {
     if (project() && liveFrame >= 0) setPlayhead(liveFrame)
     useUiStore.getState().set({ playing: false, viewMode: 'live' })
   } else {
@@ -292,16 +310,33 @@ export function isPlaying(): boolean {
   return usePlaybackStore.getState().mode !== 'idle'
 }
 
-/** Loop last N frames before the live slot, then return to live view. Toggles off if already running. */
+/**
+ * Playhead on the live slot: plays the last N frames before it, then returns to live view.
+ * Playhead elsewhere: plays the N frames from the playhead, then returns the playhead there.
+ * Loop on repeats. Toggles off if already running.
+ */
 export function shortPlay(): void {
-  const p = project()
+  let p = project()
   if (!p) return
   if (usePlaybackStore.getState().mode !== 'idle') {
     const wasShort = usePlaybackStore.getState().mode === 'short'
     stop()
     if (wasShort) return
+    p = project()
+    if (!p) return
   }
-  const sp = shortPlayRange(p, useUiStore.getState().shortPlayFrames)
+  const n = useUiStore.getState().shortPlayFrames
+  const fwd = shortPlayForwardRange(p, n)
+  if (fwd) {
+    shortReturn = fwd.start
+    liveFrame = -1
+    range = fwd
+    prevView = useUiStore.getState().viewMode
+    begin('short', fwd.start)
+    return
+  }
+  shortReturn = -1
+  const sp = shortPlayRange(p, n)
   if (sp.range.end <= sp.range.start) {
     toast('No frames before the live slot')
     return
@@ -360,8 +395,8 @@ export function usePlaybackHotkeys(): void {
   useHotkey('Shift+ArrowRight', 'Next shot', () => jumpShot(1))
   useHotkey('Home', 'Go to start', () => goStart())
   useHotkey('End', 'Go to end', () => goEnd())
-  useHotkey('Numpad0', 'Short play (last N + live)', () => shortPlay())
-  useHotkey('Digit0', 'Short play (last N + live)', () => shortPlay())
+  useHotkey('Numpad0', 'Short play (N frames from the playhead, or last N + live)', () => shortPlay())
+  useHotkey('Digit0', 'Short play (N frames from the playhead, or last N + live)', () => shortPlay())
   // Plain I (insert) and O (onion) are taken, so In / Out use Alt.
   useHotkey('Alt+KeyI', 'Set play range In at the playhead', () => setPlayIn(project()?.session.playhead ?? 0))
   useHotkey('Alt+KeyO', 'Set play range Out at the playhead', () => setPlayOut(project()?.session.playhead ?? 0))
