@@ -85,7 +85,14 @@ internal static class Gp
     /// <summary>sizeof(CameraAbilities) is ~2.6 KB on x64; this buffer is comfortably larger.</summary>
     public const int AbilitiesBufferSize = 8192;
 
-    // ------------------------------------------------------------------ context
+    // ------------------------------------------------------------------ context / logging
+
+    public const int GP_LOG_DEBUG = 2;
+
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    public delegate void LogFunc(int level, IntPtr domain, IntPtr text, IntPtr data);
+
+    [DllImport(PortLib, CallingConvention = CallingConvention.Cdecl)] public static extern int gp_log_add_func(int level, LogFunc func, IntPtr data);
 
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
     public delegate void ContextTextFunc(IntPtr context, IntPtr text, IntPtr data);
@@ -105,6 +112,7 @@ internal static class Gp
     [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)] public static extern int gp_abilities_list_detect(IntPtr list, IntPtr portInfoList, IntPtr cameraList, IntPtr context);
     [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)] public static extern int gp_abilities_list_lookup_model(IntPtr list, [MarshalAs(UnmanagedType.LPUTF8Str)] string model);
     [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)] public static extern int gp_abilities_list_get_abilities(IntPtr list, int index, IntPtr abilities);
+    /// <summary>Takes CameraAbilities by value (a pointer to our buffer on x64, see the class notes).</summary>
 
     [DllImport(PortLib, CallingConvention = CallingConvention.Cdecl)] public static extern int gp_port_info_list_new(out IntPtr list);
     [DllImport(PortLib, CallingConvention = CallingConvention.Cdecl)] public static extern int gp_port_info_list_free(IntPtr list);
@@ -131,6 +139,9 @@ internal static class Gp
     [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)] public static extern int gp_camera_exit(IntPtr camera, IntPtr context);
     [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)] public static extern int gp_camera_unref(IntPtr camera);
     [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)] public static extern int gp_camera_autodetect(IntPtr list, IntPtr context);
+    /// <summary>summary = CameraText (char text[32 * 1024]).</summary>
+    [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)] public static extern int gp_camera_get_summary(IntPtr camera, IntPtr summary, IntPtr context);
+    public const int CameraTextSize = 32 * 1024;
 
     [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)] public static extern int gp_camera_get_config(IntPtr camera, out IntPtr window, IntPtr context);
     [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)] public static extern int gp_camera_set_config(IntPtr camera, IntPtr window, IntPtr context);

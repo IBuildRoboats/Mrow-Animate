@@ -9,7 +9,7 @@ namespace MrowBridge.Drivers.GPhoto2;
 /// One open gphoto2 camera. Every gp_* call happens on the driver's <see cref="GpThread"/>; the thread's idle hook
 /// (<see cref="Idle"/>) pulls live view frames and drains camera events between queued commands.
 /// </summary>
-internal sealed class GpSession : ICameraSession
+internal sealed partial class GpSession : ICameraSession
 {
     /// <summary>One config widget, read into managed memory.</summary>
     private sealed class Widget
@@ -112,12 +112,16 @@ internal sealed class GpSession : ICameraSession
             }
         }
 
-        var hasZoom = _widgets.ContainsKey("eoszoom");
+        _sony = (_widgets.TryGetValue("vendorextension", out var ve) && ve.Value.Contains("Sony", StringComparison.OrdinalIgnoreCase))
+                || _widgets.ContainsKey("pcsaveimgsize");
+        if (_sony) SonyInitialize();
+
+        var hasZoom = _widgets.ContainsKey("eoszoom") || (_sony && _widgets.ContainsKey("focusmagnifier"));
         Info.Caps = new CameraCaps
         {
             LiveView = true,
             LiveViewZoom = hasZoom ? [1, 5, 10] : [1],
-            FocusDrive = _widgets.ContainsKey("manualfocusdrive"),
+            FocusDrive = _widgets.ContainsKey("manualfocusdrive") || (_sony && _widgets.ContainsKey("manualfocus")),
             Capture = true,
             Settings = true,
             // EOS: the live view AF frame follows eoszoomposition, so AF can be aimed at a point.
@@ -127,6 +131,12 @@ internal sealed class GpSession : ICameraSession
         foreach (var p in BuildAll()) _lastProps[p.Prop.Id] = p.Prop;
         _nextBatteryAt = Environment.TickCount64 + BatteryPollMs;
         var model = _widgets.TryGetValue("cameramodel", out var cm) && cm.Value.Length > 0 ? cm.Value : Info.Name;
+        if (Info.Name.Contains("PTP Class", StringComparison.OrdinalIgnoreCase) && model != Info.Name)
+        {
+            // Generic match (a camera newer than libgphoto2's list): name it from the camera's own device info.
+            var maker = _widgets.TryGetValue("manufacturer", out var mf) ? mf.Value.Replace(" Corporation", "").Trim() : "";
+            Info.Name = maker.Length > 0 && !model.StartsWith(maker, StringComparison.OrdinalIgnoreCase) ? $"{maker} {model}" : model;
+        }
         Log.Info($"gphoto2: session open on {Info.Name} ({model}) at {Info.Port}; {_widgets.Count} config widgets, {_lastProps.Count} properties");
     }
 
@@ -154,6 +164,7 @@ internal sealed class GpSession : ICameraSession
             {
                 if (_lv && !_dead) StopLiveViewOnThread();
                 _lv = false;
+                if (_sony) SonyRestore();
                 Destroy();
                 _driver.Forget(this);
             }).WaitAsync(TimeSpan.FromSeconds(8)).ConfigureAwait(false);
@@ -779,9 +790,24 @@ internal sealed class GpSession : ICameraSession
             if (rc < Gp.GP_OK) throw Fail(rc, $"Set {label} to {value}");
 
             var after = ReadSingle(gpName) ?? w;
+            if (_sony)
+            {
+                // libgphoto2 refreshes Sony values about once a second: wait for the new value to show up.
+                for (var i = 0; i < 10 && after.Value != gpValue && after.Type is Gp.GP_WIDGET_RADIO or Gp.GP_WIDGET_MENU && !_dead; i++)
+                {
+                    Thread.Sleep(200);
+                    after = ReadSingle(gpName) ?? after;
+                }
+                if (gpName == "focusmode")
+                {
+                    // The user picked a focus mode: that is the one to give back on close.
+                    _sonyFocusRestore = null;
+                    _sonyManualAt = 0;
+                }
+            }
             var prop = Build(after, id, label, def?.Group ?? GpTables.GroupForSection(after.Section) ?? PropertyGroups.Other, map, def?.ReadOnly ?? false).Prop;
             _lastProps[id] = prop;
-            if (gpName is "imageformat" or "iso" or "shutterspeed" or "aperture" or "whitebalance")
+            if (gpName is "imageformat" or "imagequality" or "iso" or "shutterspeed" or "aperture" or "f-number" or "whitebalance" or "expprogram")
             {
                 // Dependent settings (e.g. colorTemp availability, exposure comp range) may change: re-read soon.
                 _propsDirty = true;
@@ -851,6 +877,7 @@ internal sealed class GpSession : ICameraSession
     {
         _lv = false;
         if (_zoom != 1 && _widgets.ContainsKey("eoszoom")) WriteWidget("eoszoom", "1");
+        if (_sony) SonyZoomOff();
         _zoom = 1;
         _zoomRect = null;
         if (_widgets.ContainsKey("viewfinder"))
@@ -905,6 +932,11 @@ internal sealed class GpSession : ICameraSession
         return _t.Invoke(() =>
         {
             EnsureAlive();
+            if (_sony && !_widgets.ContainsKey("eoszoom"))
+            {
+                SonySetZoom(zoom >= 10 ? 10 : zoom >= 5 ? 5 : 1, center);
+                return;
+            }
             if (!_widgets.ContainsKey("eoszoom")) throw new BridgeException("This camera has no live view zoom");
             zoom = zoom >= 10 ? 10 : zoom >= 5 ? 5 : 1;
             if (zoom == 1)
@@ -950,6 +982,11 @@ internal sealed class GpSession : ICameraSession
         return _t.Invoke(() =>
         {
             EnsureAlive();
+            if (_sony && !_widgets.ContainsKey("manualfocusdrive") && _widgets.ContainsKey("manualfocus"))
+            {
+                SonyDriveFocus(Math.Clamp(step, -3, 3));
+                return;
+            }
             if (!_widgets.TryGetValue("manualfocusdrive", out var w)) throw new BridgeException("This camera can't drive the focus remotely");
             var want = step switch
             {
@@ -977,6 +1014,12 @@ internal sealed class GpSession : ICameraSession
     public async Task AutoFocusAsync(NormPoint? point = null)
     {
         EnsureAlive();
+        if (_sony && !_widgets.ContainsKey("autofocusdrive"))
+        {
+            if (point != null) throw new BridgeException("This camera can't move its AF point from the app — autofocus without a point instead");
+            await SonyAutoFocusAsync().ConfigureAwait(false);
+            return;
+        }
         await _t.Invoke(() =>
         {
             EnsureAlive();
@@ -1096,7 +1139,9 @@ internal sealed class GpSession : ICameraSession
         foreach (var b in built) _lastProps[b.Prop.Id] = b.Prop;
         var settings = built.ToDictionary(b => b.Prop.Id, b => b.Prop.Value);
         var gpQuality = (_widgets.GetValueOrDefault("imageformat") ?? _widgets.GetValueOrDefault("imagequality"))?.Value ?? "";
-        var combo = GpTables.IsCombo(gpQuality);
+        // Sony: RAW + JPEG only sends both files when the camera menu's "RAW+J PC Save Img" says so.
+        var combo = _sony && _widgets.ContainsKey("pcsaveimgformat") ? SonyCombo() : GpTables.IsCombo(gpQuality);
+        if (_sony) SonyBeforeCapture();
 
         // Make sure the shot lands in RAM (someone may have changed it on the camera).
         if (_widgets.TryGetValue("capturetarget", out var ct) && !ct.Value.Contains("RAM", StringComparison.OrdinalIgnoreCase))

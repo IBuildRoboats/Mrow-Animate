@@ -1,0 +1,233 @@
+using System.Globalization;
+
+namespace MrowBridge.Drivers.GPhoto2;
+
+/// <summary>
+/// Sony bodies in PC remote mode (libgphoto2's Sony PTP extensions; measured on an a7C II / ILCE-7CM2):
+/// <list type="bullet">
+/// <item>Captures half-press first and only fire once AF locks; if it never locks, gp_camera_capture fails after ~35 s.
+/// Stop motion is focused once, so the session shoots in MF (like the EOS "Press Full MF" release) and restores the
+/// camera's own focus mode when it closes.</item>
+/// <item>"PC Save Image Size" defaults to 2M (a 1616x1080 JPEG and no RAW at all): always ask for Original.</item>
+/// <item>Focus drive is "manualfocus" (-7..7 steps, MF only; 0 means AF/MF hold, never send it). Zoom is
+/// "focusmagnifier" ("mag,x,y" in a 640x480 touch space; MF/DMF only). Autofocus is a "autofocus" half-press toggle.</item>
+/// <item>libgphoto2 refreshes Sony property values about once a second, so a read right after a write still shows the
+/// old value.</item>
+/// </list>
+/// </summary>
+internal sealed partial class GpSession
+{
+    private const int SonyTouchW = 640, SonyTouchH = 480;
+
+    private bool _sony;
+    /// <summary>The camera's focus mode before the session switched it to MF; written back on close.</summary>
+    private string? _sonyFocusRestore;
+    private long _sonyManualAt;
+
+    private void SonyInitialize()
+    {
+        var fm = _widgets.GetValueOrDefault("focusmode")?.Value ?? "?";
+        var fmt = _widgets.GetValueOrDefault("pcsaveimgformat")?.Value ?? "?";
+        Log.Info($"gphoto2: Sony PC remote; focus mode {fm}, RAW+J PC save {fmt}");
+        SonyFullSize();
+    }
+
+    /// <summary>"PC Save Image Size" = Original, so captures arrive at full size (and RAW arrives at all).</summary>
+    private void SonyFullSize()
+    {
+        if (!_widgets.TryGetValue("pcsaveimgsize", out var w)) return;
+        var orig = w.Choices.FirstOrDefault(c => c.Equals("Original", StringComparison.OrdinalIgnoreCase));
+        if (orig == null || w.Value == orig) return;
+        var rc = WriteWidget("pcsaveimgsize", orig);
+        if (rc < Gp.GP_OK)
+        {
+            Log.Warn($"gphoto2: pcsaveimgsize={orig} failed: {Gp.Describe(rc)}");
+            return;
+        }
+        Log.Info($"gphoto2: PC save image size {w.Value} → {orig}");
+        w.Value = orig;
+    }
+
+    private static bool IsManualFocus(string v) =>
+        v.Equals("Manual", StringComparison.OrdinalIgnoreCase) || v.Equals("MF", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Puts the camera in MF (gphoto2 thread). Returns true when it was just switched (the camera then needs a moment
+    /// before MF-only controls accept writes).
+    /// </summary>
+    private bool SonyEnsureManual(string why)
+    {
+        if (!_widgets.TryGetValue("focusmode", out var w)) return false;
+        var manual = w.Choices.FirstOrDefault(IsManualFocus);
+        if (manual == null) return false;
+        var now = Environment.TickCount64;
+        if (w.Value == manual && now - _sonyManualAt < 10_000) return false;
+        var was = w.Value;
+        var rc = WriteWidget("focusmode", manual);
+        if (rc < Gp.GP_OK)
+        {
+            var ex = Fail(rc, "Switch to manual focus");
+            throw _dead ? ex : new BridgeException($"{ex.Message} — set the camera's Focus Mode to MF");
+        }
+        _sonyManualAt = now;
+        w.Value = manual;
+        if (IsManualFocus(was)) return false;
+        _sonyFocusRestore ??= was;
+        Log.Info($"gphoto2: Sony focus mode {was} → {manual} ({why})");
+        DirtyIn(1500);
+        return true;
+    }
+
+    /// <summary>Re-read the settings (and tell the app about changes) once libgphoto2's Sony cache has caught up.</summary>
+    private void DirtyIn(int ms)
+    {
+        _propsDirty = true;
+        _dirtyAt = Environment.TickCount64 + ms;
+    }
+
+    /// <summary>Writes a Sony MF-only control, retrying for a while after a focus mode switch (gphoto2 thread).</summary>
+    private int SonyWriteMfControl(string name, string value, bool justSwitched)
+    {
+        var rc = WriteWidget(name, value);
+        for (var i = 0; rc < Gp.GP_OK && justSwitched && i < 8 && !_dead && !Gp.IsIoError(rc); i++)
+        {
+            Thread.Sleep(250);
+            rc = WriteWidget(name, value);
+        }
+        return rc;
+    }
+
+    private void SonyDriveFocus(int step)
+    {
+        if (step == 0) return;
+        var just = SonyEnsureManual("focus nudge");
+        // App steps 1 / 2 / 3 (fine / medium / coarse) → Sony's -7..7 step sizes. Negative = near.
+        var amount = Math.Abs(step) switch { 1 => 1, 2 => 3, _ => 7 } * Math.Sign(step);
+        var rc = SonyWriteMfControl("manualfocus", amount.ToString(CultureInfo.InvariantCulture), just);
+        if (rc < Gp.GP_OK)
+        {
+            var ex = Fail(rc, "Drive focus");
+            throw _dead ? ex : new BridgeException($"{ex.Message} — focus drive needs live view and a lens that can be driven (MF)");
+        }
+    }
+
+    private void SonySetZoom(int zoom, NormPoint center)
+    {
+        if (!_widgets.TryGetValue("focusmagnifier", out var w)) throw new BridgeException("This camera has no live view zoom");
+        if (zoom <= 1)
+        {
+            SonyZoomOff();
+            return;
+        }
+        var mags = w.Choices
+            .Select(c => (Name: c, Mag: double.TryParse(c, NumberStyles.Float, CultureInfo.InvariantCulture, out var m) ? m : 0))
+            .Where(c => c.Mag > 1)
+            .OrderBy(c => c.Mag)
+            .ToList();
+        if (mags.Count == 0) throw new BridgeException("This camera has no live view zoom");
+        var pick = zoom >= 10 ? mags[^1] : mags[0];
+
+        var just = SonyEnsureManual("focus magnifier");
+        // Keep the magnified box inside the frame so the reported rectangle matches what is shown.
+        double half = 0.5 / pick.Mag;
+        var cx = Math.Clamp(center.X, half, 1 - half);
+        var cy = Math.Clamp(center.Y, half, 1 - half);
+        var x = Math.Clamp((int)Math.Round(cx * SonyTouchW), 0, SonyTouchW - 1);
+        var y = Math.Clamp((int)Math.Round(cy * SonyTouchH), 0, SonyTouchH - 1);
+        var value = string.Create(CultureInfo.InvariantCulture, $"{pick.Name},{x},{y}");
+        var rc = SonyWriteMfControl("focusmagnifier", value, just);
+        if (rc < Gp.GP_OK)
+        {
+            var ex = Fail(rc, "Live view zoom");
+            throw _dead ? ex : new BridgeException($"{ex.Message} — the focus magnifier needs the camera in MF or DMF");
+        }
+        Log.Info($"gphoto2: Sony focus magnifier {value}");
+        _zoom = zoom;
+        _zoomRect = new NormRect(cx - half, cy - half, 2 * half, 2 * half);
+    }
+
+    private void SonyZoomOff()
+    {
+        if (_zoom > 1 && _widgets.ContainsKey("focusmagnifier"))
+        {
+            var rc = WriteWidget("focusmagnifier", "Off");
+            if (rc < Gp.GP_OK) Log.Warn($"gphoto2: focus magnifier off: {Gp.Describe(rc)}");
+        }
+        _zoom = 1;
+        _zoomRect = null;
+    }
+
+    /// <summary>
+    /// One-shot AF: in MF a half-press does nothing, so briefly switch to AF-S ("Automatic"), half-press, release and go
+    /// back to MF. The lens stays where AF put it.
+    /// </summary>
+    private async Task SonyAutoFocusAsync()
+    {
+        string? back = null;
+        await _t.Invoke(() =>
+        {
+            EnsureAlive();
+            if (!_widgets.ContainsKey("autofocus")) throw new BridgeException("This camera can't autofocus remotely");
+            SonyZoomOff();
+            if (_widgets.TryGetValue("focusmode", out var fm) && IsManualFocus(fm.Value))
+            {
+                var af = fm.Choices.FirstOrDefault(c => c.Equals("Automatic", StringComparison.OrdinalIgnoreCase))
+                         ?? fm.Choices.FirstOrDefault(c => c.StartsWith("AF", StringComparison.OrdinalIgnoreCase));
+                if (af != null)
+                {
+                    var frc = WriteWidget("focusmode", af);
+                    if (frc < Gp.GP_OK) throw Fail(frc, "Switch to autofocus");
+                    back = fm.Value;
+                    fm.Value = af;
+                    Thread.Sleep(200);
+                }
+            }
+            var rc = WriteWidget("autofocus", "1");
+            if (rc < Gp.GP_OK)
+            {
+                if (back != null) RestoreFocus(back);
+                var ex = Fail(rc, "Autofocus");
+                throw _dead ? ex : new BridgeException($"{ex.Message} — check the lens can autofocus");
+            }
+        }).ConfigureAwait(false);
+        await Task.Delay(1500).ConfigureAwait(false);
+        if (_dead || Volatile.Read(ref _disposed) == 1) return;
+        await _t.Invoke(() =>
+        {
+            if (_cam == IntPtr.Zero || _dead) return;
+            WriteWidget("autofocus", "0");
+            var ind = ReadSingle("focusindication")?.Value;
+            if (back != null) RestoreFocus(back);
+            Log.Info($"gphoto2: Sony autofocus done{(ind != null ? $" ({ind})" : "")}");
+        }).ConfigureAwait(false);
+
+        void RestoreFocus(string mode)
+        {
+            if (WriteWidget("focusmode", mode) < Gp.GP_OK) return;
+            if (_widgets.TryGetValue("focusmode", out var f)) f.Value = mode;
+            if (IsManualFocus(mode)) _sonyManualAt = Environment.TickCount64;
+        }
+    }
+
+    /// <summary>Before a Sony shot (gphoto2 thread, after the settings were read).</summary>
+    private void SonyBeforeCapture()
+    {
+        SonyFullSize();
+        SonyZoomOff();
+        if (SonyEnsureManual("capture")) Thread.Sleep(300);
+    }
+
+    /// <summary>True when a Sony RAW + JPEG setting really sends both files to the PC.</summary>
+    private bool SonyCombo() =>
+        _widgets.TryGetValue("pcsaveimgformat", out var f) && f.Value.Contains('&');
+
+    /// <summary>On close: give the camera back its own focus mode.</summary>
+    private void SonyRestore()
+    {
+        if (_sonyFocusRestore == null || _dead || _cam == IntPtr.Zero) return;
+        var rc = WriteWidget("focusmode", _sonyFocusRestore, attempts: 3);
+        if (rc < Gp.GP_OK) Log.Warn($"gphoto2: restoring focus mode {_sonyFocusRestore}: {Gp.Describe(rc)}");
+        else Log.Info($"gphoto2: Sony focus mode restored to {_sonyFocusRestore}");
+        _sonyFocusRestore = null;
+    }
+}

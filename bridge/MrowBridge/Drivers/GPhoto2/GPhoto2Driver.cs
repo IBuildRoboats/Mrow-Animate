@@ -193,7 +193,7 @@ public sealed class GPhoto2Driver : ICameraDriver
         var open = _session;
         return list.Select(c => open != null && open.Info.Port == c.Port
             ? open.Info
-            : new CameraInfo { Id = IdFor(c.Port), Driver = Kind, Name = c.Model, Port = c.Port, Caps = GuessCaps(c.Model) }).ToList();
+            : new CameraInfo { Id = IdFor(c.Port), Driver = Kind, Name = GpNames.DisplayName(c.Model), Port = c.Port, Caps = GuessCaps(c.Model) }).ToList();
     }
 
     public async Task<ICameraSession> OpenAsync(string cameraId, ISessionSink sink)
@@ -213,7 +213,7 @@ public sealed class GPhoto2Driver : ICameraDriver
             }
             if (cam.Port == null) throw new BridgeException($"Camera '{cameraId}' is no longer connected");
 
-            var info = new CameraInfo { Id = cameraId, Driver = Kind, Name = cam.Model, Port = port, Caps = GuessCaps(cam.Model) };
+            var info = new CameraInfo { Id = cameraId, Driver = Kind, Name = GpNames.DisplayName(cam.Model), Port = port, Caps = GuessCaps(cam.Model) };
             var camera = OpenCamera(cam.Model, port);
             var s = new GpSession(this, camera, info, sink);
             try

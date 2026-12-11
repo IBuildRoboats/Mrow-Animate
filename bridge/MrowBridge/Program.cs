@@ -10,12 +10,14 @@ using MrowBridge.Server;
 
 // Mrow Animate camera bridge.
 //   MrowBridge.exe --port 0 --token <hex> [--no-canon] [--no-gphoto2] [--no-stdin-watch]
+//   MrowBridge.exe --gphoto2-probe [--dump] [--set name=value] [--preview n] [--capture] ...  (Drivers/GPhoto2/GpProbe.cs)
 //   MrowBridge.exe --develop-raw <in> <out.jpg>   (full-size RAW development for export, see Imaging/RawDevelop.cs)
 // Prints exactly one line to stdout once listening: {"event":"ready","port":N}. Logs go to stderr.
 // Exits when stdin closes (the Electron parent died) or on Ctrl+C.
 
 // Elevated helper mode (Windows camera driver switch/restore), see UsbDriverSetup.
 if (args.Length > 0 && args[0] == "--usb-setup") return UsbDriverSetup.RunCommandLine(args);
+if (args.Length > 0 && args[0] == "--gphoto2-probe") return MrowBridge.Drivers.GPhoto2.GpProbe.RunCommandLine(args);
 // RAW development for export (one file per run, no camera server), see RawDevelop.
 if (args.Length > 0 && args[0] == "--develop-raw") return MrowBridge.Imaging.RawDevelop.RunCommandLine(args);
 

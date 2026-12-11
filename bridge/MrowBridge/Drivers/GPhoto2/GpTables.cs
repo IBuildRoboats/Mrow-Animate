@@ -295,7 +295,7 @@ internal static class GpTables
     public static readonly HashSet<string> Hidden = new(StringComparer.Ordinal)
     {
         "imageformatsd", "imageformatcf", "imageformatexthd", "autoexposuremodedial", "storageid", "bracketmode",
-        "movieservoaf", "zoomspeed", "whitebalancexa", "whitebalancexb", "focusarea", "capturetarget", "capture",
+        "movieservoaf", "zoomspeed", "pcsaveimgsize", "pcsaveimgformat", "zoom", "focalposition", "whitebalancexa", "whitebalancexb", "focusarea", "capturetarget", "capture",
         "remotemode", "eventmode", "testolc", "output", "evfmode", "movierecordtarget", "customfuncex", "focusinfo",
         "viewfinder", "eoszoom", "eoszoomposition", "manualfocusdrive", "autofocusdrive", "cancelautofocus",
     };

@@ -2,6 +2,7 @@
 import type { FrameAsset, OnionSettings, Project, Shot, SplitLine, Track } from '@shared/project'
 import { frameIndexAt, shotLength } from '@shared/project'
 import { PROP, type CameraProperty } from '@shared/camera'
+import { isKelvinWb } from '@/camera/propUtils'
 import { splitAt, type SplitState } from '@shared/splits'
 import { activeShot, activeTrack, captureSlot, shotAt } from '@/state/selectors'
 import { linePoints, regionPolygons, type RegionPoly } from '@shared/splitGeometry'
@@ -141,7 +142,10 @@ function propLabel(props: CameraProperty[], id: string): string | null {
   return pr.options.find((o) => o.value === pr.value)?.label ?? pr.value
 }
 
-/** "ISO 100 · f/8 · 1/10 · 5200K" pieces from camera properties. */
+/**
+ * "ISO 100 · f/8 · 1/10 · 5200K" pieces from camera properties. The color temperature shows only when white balance
+ * is set by Kelvin (some cameras report 0 or a stale value otherwise); any other white balance shows its name.
+ */
 export function exposureSummary(props: CameraProperty[]): string[] {
   const out: string[] = []
   const iso = propLabel(props, PROP.iso)
@@ -150,8 +154,11 @@ export function exposureSummary(props: CameraProperty[]): string[] {
   if (ap) out.push(/^f/i.test(ap) ? ap : `f/${ap}`)
   const sh = propLabel(props, PROP.shutter)
   if (sh) out.push(sh)
+  const wbProp = props.find((x) => x.id === PROP.whiteBalance)
   const ct = propLabel(props, PROP.colorTemp)
-  if (ct) out.push(/^\d+$/.test(ct) ? `${ct}K` : ct)
+  const kelvin = ct && /^\d+$/.test(ct) ? (Number(ct) > 0 ? `${ct}K` : null) : ct
+  if (kelvin && isKelvinWb(wbProp)) out.push(kelvin)
+  else if (wbProp && propLabel(props, PROP.whiteBalance)) out.push(`WB ${propLabel(props, PROP.whiteBalance)}`)
   return out
 }
 
