@@ -125,7 +125,7 @@ internal sealed partial class GpSession : ICameraSession
             Capture = true,
             Settings = true,
             // EOS: the live view AF frame follows eoszoomposition, so AF can be aimed at a point.
-            FocusPoint = _widgets.ContainsKey("eoszoomposition") && _widgets.ContainsKey("autofocusdrive"),
+            FocusPoint = (_widgets.ContainsKey("eoszoomposition") && _widgets.ContainsKey("autofocusdrive")) || (_sony && SonyCanAimAf),
         };
         ProbeBattery();
         foreach (var p in BuildAll()) _lastProps[p.Prop.Id] = p.Prop;
@@ -1017,8 +1017,7 @@ internal sealed partial class GpSession : ICameraSession
         EnsureAlive();
         if (_sony && !_widgets.ContainsKey("autofocusdrive"))
         {
-            if (point != null) throw new BridgeException("This camera can't move its AF point from the app — autofocus without a point instead");
-            await SonyAutoFocusAsync().ConfigureAwait(false);
+            await SonyAutoFocusAsync(point).ConfigureAwait(false);
             return;
         }
         await _t.Invoke(() =>

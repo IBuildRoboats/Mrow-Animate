@@ -254,7 +254,12 @@ export function LiveView(): ReactNode {
         e.preventDefault()
         const b = containerRef.current!.getBoundingClientRect()
         setAfMark({ u: (e.clientX - b.left - rect.x) / rect.w, v: (e.clientY - b.top - rect.y) / rect.h, key: Date.now() })
-        if (!connected.caps.focusPoint) toast(`${connected.name} can't aim autofocus from here; focusing at its own AF point`)
+        if (!connected.caps.focusPoint) {
+          // Can't aim: plain AF at the camera's own AF point (sending the point would only be refused).
+          toast(`${connected.name} can't aim autofocus from here; focusing at its own AF point`)
+          void cameraActions.autoFocus()
+          return
+        }
         void cameraActions.autoFocus(p)
       }}
       onDragOver={(e) => {

@@ -24,6 +24,8 @@ internal sealed partial class GpSession
     private string? _sonyFocusRestore;
     /// <summary>The camera's PC Save Image Size before the session set it to Original; written back on close.</summary>
     private string? _sonySizeRestore;
+    /// <summary>The camera's Focus Area before point AF switched it to a Flexible Spot; written back on close.</summary>
+    private string? _sonyAreaRestore;
     private long _sonyManualAt;
     /// <summary>Center last asked for with the focus magnifier, and the zoom to put back after a shot (1 = none).</summary>
     private NormPoint _sonyZoomCenter = new(0.5, 0.5);
@@ -166,17 +168,67 @@ internal sealed partial class GpSession
         _zoomRect = null;
     }
 
+    /// <summary>Focus Area choice that puts a movable AF spot where "spotfocusarea" says: a Flexible Spot (M first).</summary>
+    private string? SonySpotArea() =>
+        _widgets.TryGetValue("focusarea", out var w)
+            ? w.Choices.FirstOrDefault(c => c.Equals("Flexible Spot: M", StringComparison.OrdinalIgnoreCase))
+              ?? w.Choices.FirstOrDefault(c => c.StartsWith("Flexible Spot", StringComparison.OrdinalIgnoreCase))
+            : null;
+
+    /// <summary>Point AF: a Flexible Spot focus area positioned with "spotfocusarea" (640x480 touch space).</summary>
+    private bool SonyCanAimAf => _widgets.ContainsKey("autofocus") && _widgets.ContainsKey("spotfocusarea") && SonySpotArea() != null;
+
+    /// <summary>Moves the AF spot to <paramref name="point"/> (gphoto2 thread; camera already in an AF mode).</summary>
+    private void SonyAimAf(NormPoint point)
+    {
+        var spot = SonySpotArea() ?? throw new BridgeException("This camera can't move its AF point from the app — autofocus without a point instead");
+        var area = _widgets["focusarea"];
+        if (area.Value != spot)
+        {
+            var arc = WriteWidget("focusarea", spot);
+            if (arc < Gp.GP_OK)
+            {
+                var ex = Fail(arc, "Set focus area");
+                throw _dead ? ex : new BridgeException($"{ex.Message} — set the camera's Focus Area to Flexible Spot");
+            }
+            _sonyAreaRestore ??= area.Value;
+            Log.Info($"gphoto2: Sony focus area {area.Value} → {spot} (point AF)");
+            area.Value = spot;
+            Thread.Sleep(150);
+        }
+        var x = Math.Clamp((int)Math.Round(point.X * SonyTouchW), 0, SonyTouchW - 1);
+        var y = Math.Clamp((int)Math.Round(point.Y * SonyTouchH), 0, SonyTouchH - 1);
+        var pos = string.Create(CultureInfo.InvariantCulture, $"{x},{y}");
+        var rc = WriteWidget("spotfocusarea", pos);
+        for (var i = 0; rc < Gp.GP_OK && i < 6 && !_dead && !Gp.IsIoError(rc); i++)
+        {
+            Thread.Sleep(250);
+            rc = WriteWidget("spotfocusarea", pos);
+        }
+        if (rc < Gp.GP_OK)
+        {
+            var ex = Fail(rc, "Move AF point");
+            throw _dead ? ex : new BridgeException($"{ex.Message} — set the camera's Focus Area to Flexible Spot");
+        }
+        Log.Info($"gphoto2: Sony AF point → {pos}");
+        Thread.Sleep(150);
+    }
+
     /// <summary>
-    /// One-shot AF: in MF a half-press does nothing, so briefly switch to AF-S ("Automatic"), half-press, release and go
-    /// back to MF. The lens stays where AF put it.
+    /// One-shot AF: in MF a half-press does nothing, so briefly switch to AF-S ("Automatic"), (aim the AF spot,)
+    /// half-press, release and go back to MF. The lens stays where AF put it. A magnified view comes back afterwards,
+    /// centered on the AF point.
     /// </summary>
-    private async Task SonyAutoFocusAsync()
+    private async Task SonyAutoFocusAsync(NormPoint? point)
     {
         string? back = null;
+        var zoomBack = 1;
         await _t.Invoke(() =>
         {
             EnsureAlive();
             if (!_widgets.ContainsKey("autofocus")) throw new BridgeException("This camera can't autofocus remotely");
+            if (point != null && !SonyCanAimAf) throw new BridgeException("This camera can't move its AF point from the app — autofocus without a point instead");
+            zoomBack = _zoom;
             SonyZoomOff();
             if (_widgets.TryGetValue("focusmode", out var fm) && IsManualFocus(fm.Value))
             {
@@ -189,6 +241,18 @@ internal sealed partial class GpSession
                     back = fm.Value;
                     fm.Value = af;
                     Thread.Sleep(200);
+                }
+            }
+            if (point != null)
+            {
+                try
+                {
+                    SonyAimAf(point);
+                }
+                catch
+                {
+                    if (back != null) RestoreFocus(back);
+                    throw;
                 }
             }
             var rc = WriteWidget("autofocus", "1");
@@ -208,6 +272,17 @@ internal sealed partial class GpSession
             var ind = ReadSingle("focusindication")?.Value;
             if (back != null) RestoreFocus(back);
             Log.Info($"gphoto2: Sony autofocus done{(ind != null ? $" ({ind})" : "")}");
+            if (zoomBack > 1 && _lv)
+            {
+                try
+                {
+                    SonySetZoom(zoomBack, point ?? _sonyZoomCenter);
+                }
+                catch (Exception ex)
+                {
+                    Log.Warn($"gphoto2: restoring the focus magnifier after AF: {ex.Message}");
+                }
+            }
         }).ConfigureAwait(false);
 
         void RestoreFocus(string mode)
@@ -271,6 +346,13 @@ internal sealed partial class GpSession
             if (rc < Gp.GP_OK) Log.Warn($"gphoto2: restoring focus mode {_sonyFocusRestore}: {Gp.Describe(rc)}");
             else Log.Info($"gphoto2: Sony focus mode restored to {_sonyFocusRestore}");
             _sonyFocusRestore = null;
+        }
+        if (_sonyAreaRestore != null)
+        {
+            var rc = WriteWidget("focusarea", _sonyAreaRestore, attempts: 3);
+            if (rc < Gp.GP_OK) Log.Warn($"gphoto2: restoring focus area {_sonyAreaRestore}: {Gp.Describe(rc)}");
+            else Log.Info($"gphoto2: Sony focus area restored to {_sonyAreaRestore}");
+            _sonyAreaRestore = null;
         }
         if (_sonySizeRestore != null)
         {
