@@ -202,6 +202,13 @@ internal static class GpTables
         "S1" => "Small 1", "S2" => "Small 2", "S3" => "Small 3", _ => size,
     };
 
+    /// <summary>
+    /// Camera choices not offered in the app: Sony's "Multi Frame Noise Reduction" ISOs merge a burst of shots into one
+    /// (no use for stop motion, and the ISO up/down buttons would step into them).
+    /// </summary>
+    public static bool SkipChoice(string gpName, string choice) =>
+        gpName == "iso" && choice.Contains("Multi Frame", StringComparison.OrdinalIgnoreCase);
+
     /// <summary>True for combinations that save two files ("RAW + L").</summary>
     public static bool IsCombo(string gpQuality) => gpQuality.Contains('+');
 

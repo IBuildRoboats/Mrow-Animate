@@ -24,6 +24,9 @@ export function bridgeExePath(): string | null {
  * Spawns and supervises the .NET camera bridge (bridge/MrowBridge).
  * The bridge prints `{"event":"ready","port":N}` on stdout once its WebSocket server is listening.
  */
+/** How long the bridge gets to close cameras and exit before it is killed (its own shutdown guard is 5 s per step). */
+const BRIDGE_STOP_MS = 8000
+
 export class BridgeManager {
   private proc: ChildProcess | null = null
   private status: BridgeStatus = { state: 'stopped' }
@@ -34,7 +37,7 @@ export class BridgeManager {
     this.getWindow = getWindow
     ipcMain.handle('bridge:status', () => this.status)
     ipcMain.handle('bridge:restart', async () => {
-      this.stop()
+      await this.stop()
       await this.start()
       return this.status
     })
@@ -93,17 +96,35 @@ export class BridgeManager {
     })
   }
 
-  stop(): void {
+  /**
+   * Closing stdin asks the bridge to shut down: it closes the camera session (a camera killed mid-session can need a
+   * power cycle, and settings the bridge changed would not be put back), then exits. Killed if it takes too long.
+   */
+  stop(): Promise<void> {
     this.stopping = true
-    if (this.proc) {
-      try {
-        this.proc.stdin?.end()
-        this.proc.kill()
-      } catch {
-        /* ignore */
-      }
-      this.proc = null
-    }
     this.status = { state: 'stopped' }
+    const proc = this.proc
+    this.proc = null
+    if (!proc || proc.exitCode !== null || proc.signalCode !== null) return Promise.resolve()
+    return new Promise<void>((resolve) => {
+      const done = (): void => {
+        clearTimeout(timer)
+        resolve()
+      }
+      const timer = setTimeout(() => {
+        try {
+          proc.kill()
+        } catch {
+          /* ignore */
+        }
+        resolve()
+      }, BRIDGE_STOP_MS)
+      proc.once('exit', done)
+      try {
+        proc.stdin?.end()
+      } catch {
+        proc.kill()
+      }
+    })
   }
 }

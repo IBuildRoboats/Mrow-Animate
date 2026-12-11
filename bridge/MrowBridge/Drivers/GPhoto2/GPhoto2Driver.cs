@@ -16,6 +16,11 @@ public sealed class GPhoto2Driver : ICameraDriver
     private IntPtr _abilities;
     private GpSession? _session;
     private List<(string Port, string Model)> _cameras = [];
+    /// <summary>
+    /// Real name of the last camera that matched libgphoto2's generic "USB PTP Class Camera" entry (learned from its
+    /// device info when opened), so the camera list can show it again before connecting.
+    /// </summary>
+    private string? _genericName;
     private long _nextPoll;
     private bool _disposed;
 
@@ -191,9 +196,10 @@ public sealed class GPhoto2Driver : ICameraDriver
             return _cameras;
         }).ConfigureAwait(false);
         var open = _session;
+        var generics = list.Count(c => IsGeneric(c.Model));
         return list.Select(c => open != null && open.Info.Port == c.Port
             ? open.Info
-            : new CameraInfo { Id = IdFor(c.Port), Driver = Kind, Name = GpNames.DisplayName(c.Model), Port = c.Port, Caps = GuessCaps(c.Model) }).ToList();
+            : new CameraInfo { Id = IdFor(c.Port), Driver = Kind, Name = ListName(c.Model, generics), Port = c.Port, Caps = GuessCaps(c.Model) }).ToList();
     }
 
     public async Task<ICameraSession> OpenAsync(string cameraId, ISessionSink sink)
@@ -226,6 +232,7 @@ public sealed class GPhoto2Driver : ICameraDriver
                 throw;
             }
             _session = s;
+            if (IsGeneric(cam.Model) && !IsGeneric(s.Info.Name)) _genericName = s.Info.Name;
             return s;
         }).ConfigureAwait(false);
         return session;
@@ -279,6 +286,11 @@ public sealed class GPhoto2Driver : ICameraDriver
     }
 
     /// <summary>The session is closed (gphoto2 thread). Polling resumes.</summary>
+    private static bool IsGeneric(string model) => model.Contains("PTP Class", StringComparison.OrdinalIgnoreCase);
+
+    private string ListName(string model, int generics) =>
+        IsGeneric(model) && generics == 1 && _genericName != null ? _genericName : GpNames.DisplayName(model);
+
     internal void Forget(GpSession s)
     {
         if (_session != s) return;

@@ -23,6 +23,9 @@ internal sealed partial class GpSession
     /// <summary>The camera's focus mode before the session switched it to MF; written back on close.</summary>
     private string? _sonyFocusRestore;
     private long _sonyManualAt;
+    /// <summary>Center last asked for with the focus magnifier, and the zoom to put back after a shot (1 = none).</summary>
+    private NormPoint _sonyZoomCenter = new(0.5, 0.5);
+    private int _sonyZoomAfterShot = 1;
 
     private void SonyInitialize()
     {
@@ -109,6 +112,7 @@ internal sealed partial class GpSession
             var ex = Fail(rc, "Drive focus");
             throw _dead ? ex : new BridgeException($"{ex.Message} — focus drive needs live view and a lens that can be driven (MF)");
         }
+        Log.Info($"gphoto2: Sony focus drive {amount:+0;-0}");
     }
 
     private void SonySetZoom(int zoom, NormPoint center)
@@ -142,6 +146,7 @@ internal sealed partial class GpSession
             throw _dead ? ex : new BridgeException($"{ex.Message} — the focus magnifier needs the camera in MF or DMF");
         }
         Log.Info($"gphoto2: Sony focus magnifier {value}");
+        _sonyZoomCenter = center;
         _zoom = zoom;
         _zoomRect = new NormRect(cx - half, cy - half, 2 * half, 2 * half);
     }
@@ -152,6 +157,7 @@ internal sealed partial class GpSession
         {
             var rc = WriteWidget("focusmagnifier", "Off");
             if (rc < Gp.GP_OK) Log.Warn($"gphoto2: focus magnifier off: {Gp.Describe(rc)}");
+            else Log.Info("gphoto2: Sony focus magnifier off");
         }
         _zoom = 1;
         _zoomRect = null;
@@ -203,8 +209,21 @@ internal sealed partial class GpSession
 
         void RestoreFocus(string mode)
         {
-            if (WriteWidget("focusmode", mode) < Gp.GP_OK) return;
+            // Right after the half-press the camera reports Focus Mode as read-only for a moment: keep trying.
+            var rc = WriteWidget("focusmode", mode);
+            for (var i = 0; rc < Gp.GP_OK && i < 16 && !_dead && !Gp.IsIoError(rc); i++)
+            {
+                Thread.Sleep(250);
+                rc = WriteWidget("focusmode", mode);
+            }
+            if (rc < Gp.GP_OK)
+            {
+                // The next capture / nudge / zoom switches to MF anyway.
+                Log.Warn($"gphoto2: Sony focus mode back to {mode} failed: {Gp.Describe(rc)}");
+                return;
+            }
             if (_widgets.TryGetValue("focusmode", out var f)) f.Value = mode;
+            DirtyIn(1500);
             if (IsManualFocus(mode)) _sonyManualAt = Environment.TickCount64;
         }
     }
@@ -213,8 +232,25 @@ internal sealed partial class GpSession
     private void SonyBeforeCapture()
     {
         SonyFullSize();
+        _sonyZoomAfterShot = _zoom;
         SonyZoomOff();
         if (SonyEnsureManual("capture")) Thread.Sleep(300);
+    }
+
+    /// <summary>After a Sony shot (gphoto2 thread): the app still shows the magnified view, so put the magnifier back.</summary>
+    private void SonyAfterCapture()
+    {
+        var z = _sonyZoomAfterShot;
+        _sonyZoomAfterShot = 1;
+        if (z <= 1 || !_lv || _dead) return;
+        try
+        {
+            SonySetZoom(z, _sonyZoomCenter);
+        }
+        catch (Exception ex)
+        {
+            Log.Warn($"gphoto2: restoring the focus magnifier after the shot: {ex.Message}");
+        }
     }
 
     /// <summary>True when a Sony RAW + JPEG setting really sends both files to the PC.</summary>

@@ -726,6 +726,7 @@ internal sealed partial class GpSession : ICameraSession
         foreach (var c in choices)
         {
             if (fromGp.ContainsKey(c)) continue;
+            if (c != w.Value && GpTables.SkipChoice(w.Name, c)) continue;
             var opt = map(c);
             // Two camera choices that map to the same semantic value: keep the raw string for the second.
             if (toGp.ContainsKey(opt.Value)) opt = new PropertyOption("gp:" + c, $"{opt.Label} ({c})");
@@ -1182,6 +1183,7 @@ internal sealed partial class GpSession : ICameraSession
 
         var files = new List<Downloaded>();
         foreach (var p in paths) files.Add(DownloadFile(p));
+        if (_sony) SonyAfterCapture();
         return (files, settings, combo);
     }
 

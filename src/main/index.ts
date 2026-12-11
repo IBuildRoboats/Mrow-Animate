@@ -179,12 +179,24 @@ app.whenReady().then(() => {
   })
 })
 
+// The bridge gets to close the camera session cleanly before the app exits.
+let bridgeStopped = false
+let bridgeStopping: Promise<void> | null = null
+function stopBridge(): Promise<void> {
+  bridgeStopping ??= bridge.stop().finally(() => {
+    bridgeStopped = true
+  })
+  return bridgeStopping
+}
+
 app.on('window-all-closed', () => {
-  bridge.stop()
+  void stopBridge()
   if (process.platform !== 'darwin') app.quit()
 })
 
-app.on('before-quit', () => {
-  bridge.stop()
+app.on('before-quit', (e) => {
   killExports()
+  if (bridgeStopped) return
+  e.preventDefault()
+  void stopBridge().then(() => app.quit())
 })

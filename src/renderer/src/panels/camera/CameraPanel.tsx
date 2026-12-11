@@ -237,7 +237,7 @@ function QualityControl(): ReactNode {
     }
     if (project.captureFormat != null && captures > 0) {
       const ok = window.confirm(
-        `This project already has ${captures} capture(s) in ${optionLabel(q, project.captureFormat)}.\n\n` +
+        `This project captures in ${optionLabel(q, project.captureFormat)} and already has ${captures} capture(s).\n\n` +
           `Switch the project capture format to ${optionLabel(q, v)}? New frames will use the new format.`
       )
       if (!ok) return
