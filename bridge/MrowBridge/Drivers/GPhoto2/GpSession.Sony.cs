@@ -22,6 +22,8 @@ internal sealed partial class GpSession
     private bool _sony;
     /// <summary>The camera's focus mode before the session switched it to MF; written back on close.</summary>
     private string? _sonyFocusRestore;
+    /// <summary>The camera's PC Save Image Size before the session set it to Original; written back on close.</summary>
+    private string? _sonySizeRestore;
     private long _sonyManualAt;
     /// <summary>Center last asked for with the focus magnifier, and the zoom to put back after a shot (1 = none).</summary>
     private NormPoint _sonyZoomCenter = new(0.5, 0.5);
@@ -48,6 +50,7 @@ internal sealed partial class GpSession
             return;
         }
         Log.Info($"gphoto2: PC save image size {w.Value} → {orig}");
+        _sonySizeRestore ??= w.Value;
         w.Value = orig;
     }
 
@@ -257,13 +260,23 @@ internal sealed partial class GpSession
     private bool SonyCombo() =>
         _widgets.TryGetValue("pcsaveimgformat", out var f) && f.Value.Contains('&');
 
-    /// <summary>On close: give the camera back its own focus mode.</summary>
+    /// <summary>On close: give the camera back the settings the session changed on its own.</summary>
     private void SonyRestore()
     {
-        if (_sonyFocusRestore == null || _dead || _cam == IntPtr.Zero) return;
-        var rc = WriteWidget("focusmode", _sonyFocusRestore, attempts: 3);
-        if (rc < Gp.GP_OK) Log.Warn($"gphoto2: restoring focus mode {_sonyFocusRestore}: {Gp.Describe(rc)}");
-        else Log.Info($"gphoto2: Sony focus mode restored to {_sonyFocusRestore}");
-        _sonyFocusRestore = null;
+        if (_dead || _cam == IntPtr.Zero) return;
+        if (_sonyFocusRestore != null)
+        {
+            var rc = WriteWidget("focusmode", _sonyFocusRestore, attempts: 3);
+            if (rc < Gp.GP_OK) Log.Warn($"gphoto2: restoring focus mode {_sonyFocusRestore}: {Gp.Describe(rc)}");
+            else Log.Info($"gphoto2: Sony focus mode restored to {_sonyFocusRestore}");
+            _sonyFocusRestore = null;
+        }
+        if (_sonySizeRestore != null)
+        {
+            var rc = WriteWidget("pcsaveimgsize", _sonySizeRestore, attempts: 3);
+            if (rc < Gp.GP_OK) Log.Warn($"gphoto2: restoring PC save image size {_sonySizeRestore}: {Gp.Describe(rc)}");
+            else Log.Info($"gphoto2: Sony PC save image size restored to {_sonySizeRestore}");
+            _sonySizeRestore = null;
+        }
     }
 }
