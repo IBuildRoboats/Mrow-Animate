@@ -226,6 +226,7 @@ internal sealed partial class GpSession
                 return;
             }
             if (_widgets.TryGetValue("focusmode", out var f)) f.Value = mode;
+            Log.Info($"gphoto2: Sony focus mode back to {mode}");
             DirtyIn(1500);
             if (IsManualFocus(mode)) _sonyManualAt = Environment.TickCount64;
         }
