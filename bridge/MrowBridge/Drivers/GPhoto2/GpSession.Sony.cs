@@ -230,17 +230,32 @@ internal sealed partial class GpSession
             if (point != null && !SonyCanAimAf) throw new BridgeException("This camera can't move its AF point from the app — autofocus without a point instead");
             zoomBack = _zoom;
             SonyZoomOff();
-            if (_widgets.TryGetValue("focusmode", out var fm) && IsManualFocus(fm.Value))
+            // One-shot AF runs in AF-S ("Automatic"): MF ignores the half-press, and AF-C / AF-A keep tracking instead
+            // of locking. The mode the camera was in comes back afterwards.
+            if (_widgets.TryGetValue("focusmode", out var fm))
             {
                 var af = fm.Choices.FirstOrDefault(c => c.Equals("Automatic", StringComparison.OrdinalIgnoreCase))
                          ?? fm.Choices.FirstOrDefault(c => c.StartsWith("AF", StringComparison.OrdinalIgnoreCase));
-                if (af != null)
+                if (af != null && fm.Value != af)
                 {
                     var frc = WriteWidget("focusmode", af);
                     if (frc < Gp.GP_OK) throw Fail(frc, "Switch to autofocus");
+                    Log.Info($"gphoto2: Sony focus mode {fm.Value} → {af} for autofocus");
                     back = fm.Value;
                     fm.Value = af;
-                    Thread.Sleep(200);
+                    // Give the body time to enter AF before the half-press (too soon and it is ignored).
+                    Thread.Sleep(400);
+                }
+            }
+            if (point == null && _sonyAreaRestore != null && _widgets.TryGetValue("focusarea", out var area))
+            {
+                // Plain AF after a point AF: back to the camera's own focus area (e.g. Wide), not the last spot.
+                if (WriteWidget("focusarea", _sonyAreaRestore) >= Gp.GP_OK)
+                {
+                    Log.Info($"gphoto2: Sony focus area {area.Value} → {_sonyAreaRestore} (plain AF)");
+                    area.Value = _sonyAreaRestore;
+                    _sonyAreaRestore = null;
+                    Thread.Sleep(150);
                 }
             }
             if (point != null)
