@@ -303,6 +303,7 @@ internal static class GpTables
         new("aspectratio", "Aspect ratio", PropertyGroups.Image, ["aspectratio"], Identity),
         new("highisonr", "High ISO noise reduction", PropertyGroups.Image, ["highisonr"], Identity),
         new("alomode", "Auto Lighting Optimizer", PropertyGroups.Image, ["alomode"], Identity),
+        new("dro", "D-Range Optimizer", PropertyGroups.Image, ["dro"], Identity),
         new("whitebalanceadjusta", "WB shift (A/B)", PropertyGroups.Image, ["whitebalanceadjusta"], Identity),
         new("whitebalanceadjustb", "WB shift (G/M)", PropertyGroups.Image, ["whitebalanceadjustb"], Identity),
         new("afmethod", "AF method", PropertyGroups.Focus, ["afmethod"], Identity),

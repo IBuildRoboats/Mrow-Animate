@@ -152,6 +152,23 @@ public sealed class GPhoto2Driver : ICameraDriver
         return result;
     }
 
+    /// <summary>True / false = the port is / isn't in a fresh USB scan; null = the scan failed (gphoto2 thread).</summary>
+    internal bool? IsPortPresent(string port)
+    {
+        try
+        {
+            var now = Detect();
+            var present = now.Any(c => c.Port == port);
+            if (!present) Log.Info($"gphoto2: {port} is gone; cameras now: {(now.Count == 0 ? "none" : string.Join(", ", now.Select(c => $"{c.Model} @ {c.Port}")))}");
+            return present;
+        }
+        catch (Exception ex)
+        {
+            Log.Warn($"gphoto2: detect failed: {ex.Message}");
+            return null;
+        }
+    }
+
     /// <summary>Re-detects and raises CameraListChanged when the set changed (gphoto2 thread).</summary>
     private void Poll()
     {

@@ -31,11 +31,30 @@ internal sealed partial class GpSession
     private NormPoint _sonyZoomCenter = new(0.5, 0.5);
     private int _sonyZoomAfterShot = 1;
 
+    /// <summary>
+    /// Settings a session couldn't give back (the camera was unplugged / switched off first), by camera serial number,
+    /// for the next session with that camera in this bridge process to restore instead.
+    /// </summary>
+    private static readonly Dictionary<string, (string? Focus, string? Area, string? Size)> SonyPending = new(StringComparer.Ordinal);
+
+    private string SonyKey => _widgets.GetValueOrDefault("serialnumber")?.Value is { Length: > 0 } sn ? sn : Info.Name;
+
     private void SonyInitialize()
     {
         var fm = _widgets.GetValueOrDefault("focusmode")?.Value ?? "?";
         var fmt = _widgets.GetValueOrDefault("pcsaveimgformat")?.Value ?? "?";
         Log.Info($"gphoto2: Sony PC remote; focus mode {fm}, RAW+J PC save {fmt}");
+        lock (SonyPending)
+        {
+            if (SonyPending.Remove(SonyKey, out var p))
+            {
+                // The last session lost the camera before it could put these back: this one will, on close.
+                _sonyFocusRestore = p.Focus;
+                _sonyAreaRestore = p.Area;
+                _sonySizeRestore = p.Size;
+                Log.Info($"gphoto2: Sony settings to give back from the last session: focus mode {p.Focus ?? "-"}, focus area {p.Area ?? "-"}, PC save size {p.Size ?? "-"}");
+            }
+        }
         SonyFullSize();
     }
 
@@ -70,8 +89,15 @@ internal sealed partial class GpSession
         if (manual == null) return false;
         var now = Environment.TickCount64;
         if (w.Value == manual && now - _sonyManualAt < 10_000) return false;
+        if (w.Value == manual && ReadSingle("focusmode")?.Value == manual)
+        {
+            // Still MF (nobody changed it on the body). Don't write it again: rewriting the focus mode closes the
+            // focus magnifier.
+            _sonyManualAt = now;
+            return false;
+        }
         var was = w.Value;
-        var rc = WriteWidget("focusmode", manual);
+        var rc = SonyWriteFocusMode(manual);
         if (rc < Gp.GP_OK)
         {
             var ex = Fail(rc, "Switch to manual focus");
@@ -84,6 +110,21 @@ internal sealed partial class GpSession
         Log.Info($"gphoto2: Sony focus mode {was} → {manual} ({why})");
         DirtyIn(1500);
         return true;
+    }
+
+    /// <summary>
+    /// Writes Focus Mode, retrying for up to ~4 s: right after a half-press, a shot or a mode change the camera reports
+    /// it as read-only for a moment (gphoto2 thread).
+    /// </summary>
+    private int SonyWriteFocusMode(string mode)
+    {
+        var rc = WriteWidget("focusmode", mode);
+        for (var i = 0; rc < Gp.GP_OK && i < 16 && !_dead && !Gp.IsIoError(rc); i++)
+        {
+            Thread.Sleep(250);
+            rc = WriteWidget("focusmode", mode);
+        }
+        return rc;
     }
 
     /// <summary>Re-read the settings (and tell the app about changes) once libgphoto2's Sony cache has caught up.</summary>
@@ -238,7 +279,7 @@ internal sealed partial class GpSession
                          ?? fm.Choices.FirstOrDefault(c => c.StartsWith("AF", StringComparison.OrdinalIgnoreCase));
                 if (af != null && fm.Value != af)
                 {
-                    var frc = WriteWidget("focusmode", af);
+                    var frc = SonyWriteFocusMode(af);
                     if (frc < Gp.GP_OK) throw Fail(frc, "Switch to autofocus");
                     Log.Info($"gphoto2: Sony focus mode {fm.Value} → {af} for autofocus");
                     back = fm.Value;
@@ -286,6 +327,7 @@ internal sealed partial class GpSession
             WriteWidget("autofocus", "0");
             var ind = ReadSingle("focusindication")?.Value;
             if (back != null) RestoreFocus(back);
+            _lvLastOk = Environment.TickCount64;
             Log.Info($"gphoto2: Sony autofocus done{(ind != null ? $" ({ind})" : "")}");
             if (zoomBack > 1 && _lv)
             {
@@ -303,12 +345,7 @@ internal sealed partial class GpSession
         void RestoreFocus(string mode)
         {
             // Right after the half-press the camera reports Focus Mode as read-only for a moment: keep trying.
-            var rc = WriteWidget("focusmode", mode);
-            for (var i = 0; rc < Gp.GP_OK && i < 16 && !_dead && !Gp.IsIoError(rc); i++)
-            {
-                Thread.Sleep(250);
-                rc = WriteWidget("focusmode", mode);
-            }
+            var rc = SonyWriteFocusMode(mode);
             if (rc < Gp.GP_OK)
             {
                 // The next capture / nudge / zoom switches to MF anyway.
@@ -354,27 +391,49 @@ internal sealed partial class GpSession
     /// <summary>On close: give the camera back the settings the session changed on its own.</summary>
     private void SonyRestore()
     {
-        if (_dead || _cam == IntPtr.Zero) return;
+        if (_dead || _cam == IntPtr.Zero)
+        {
+            SonyKeepPending();
+            return;
+        }
         if (_sonyFocusRestore != null)
         {
             var rc = WriteWidget("focusmode", _sonyFocusRestore, attempts: 3);
             if (rc < Gp.GP_OK) Log.Warn($"gphoto2: restoring focus mode {_sonyFocusRestore}: {Gp.Describe(rc)}");
-            else Log.Info($"gphoto2: Sony focus mode restored to {_sonyFocusRestore}");
-            _sonyFocusRestore = null;
+            else
+            {
+                Log.Info($"gphoto2: Sony focus mode restored to {_sonyFocusRestore}");
+                _sonyFocusRestore = null;
+            }
         }
         if (_sonyAreaRestore != null)
         {
             var rc = WriteWidget("focusarea", _sonyAreaRestore, attempts: 3);
             if (rc < Gp.GP_OK) Log.Warn($"gphoto2: restoring focus area {_sonyAreaRestore}: {Gp.Describe(rc)}");
-            else Log.Info($"gphoto2: Sony focus area restored to {_sonyAreaRestore}");
-            _sonyAreaRestore = null;
+            else
+            {
+                Log.Info($"gphoto2: Sony focus area restored to {_sonyAreaRestore}");
+                _sonyAreaRestore = null;
+            }
         }
         if (_sonySizeRestore != null)
         {
             var rc = WriteWidget("pcsaveimgsize", _sonySizeRestore, attempts: 3);
             if (rc < Gp.GP_OK) Log.Warn($"gphoto2: restoring PC save image size {_sonySizeRestore}: {Gp.Describe(rc)}");
-            else Log.Info($"gphoto2: Sony PC save image size restored to {_sonySizeRestore}");
-            _sonySizeRestore = null;
+            else
+            {
+                Log.Info($"gphoto2: Sony PC save image size restored to {_sonySizeRestore}");
+                _sonySizeRestore = null;
+            }
         }
+        SonyKeepPending();
+    }
+
+    /// <summary>Whatever couldn't be given back waits for the next session with this camera.</summary>
+    private void SonyKeepPending()
+    {
+        if (_sonyFocusRestore == null && _sonyAreaRestore == null && _sonySizeRestore == null) return;
+        lock (SonyPending) SonyPending[SonyKey] = (_sonyFocusRestore, _sonyAreaRestore, _sonySizeRestore);
+        Log.Info($"gphoto2: Sony settings not given back yet (next session will): focus mode {_sonyFocusRestore ?? "-"}, focus area {_sonyAreaRestore ?? "-"}, PC save size {_sonySizeRestore ?? "-"}");
     }
 }

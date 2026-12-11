@@ -53,6 +53,8 @@ internal sealed partial class GpSession : ICameraSession
     private volatile bool _lv;
     private IntPtr _lvFile;
     private int _lvFailures;
+    private long _nextPresenceCheck;
+    private long _lvLastOk;
     private bool _lvReported;
     private int _zoom = 1;
     private NormRect? _zoomRect;
@@ -196,6 +198,19 @@ internal sealed partial class GpSession : ICameraSession
         if (!Gp.IsIoError(rc)) return;
         _ioErrors++;
         if (_ioErrors >= IoErrorsUntilDead || rc == Gp.GP_ERROR_IO_USB_FIND) MarkDead(Gp.Describe(rc));
+    }
+
+    /// <summary>
+    /// Live view has failed for a while with errors that aren't I/O errors (a Sony that was unplugged or switched off
+    /// answers "Unspecified error" forever): check the camera is still on USB, at most every 3 s (gphoto2 thread).
+    /// Only then: USB isn't scanned while a working camera is open.
+    /// </summary>
+    private void CheckStillThere(string what)
+    {
+        var now = Environment.TickCount64;
+        if (_dead || now < _nextPresenceCheck) return;
+        _nextPresenceCheck = now + 3000;
+        if (_driver.IsPortPresent(Info.Port) == false) MarkDead($"{what}; no longer on {Info.Port}");
     }
 
     private void MarkDead(string why)
@@ -883,6 +898,7 @@ internal sealed partial class GpSession : ICameraSession
             _zoomRect = null;
             _lvFailures = 0;
             _lvReported = false;
+            _lvLastOk = Environment.TickCount64;
             _lv = true;
             PollBatterySoon();
             Log.Info("gphoto2: live view on");
@@ -929,6 +945,8 @@ internal sealed partial class GpSession : ICameraSession
         {
             NoteResult(rc);
             _lvFailures++;
+            if (_lvFailures >= 5 && !Gp.IsIoError(rc) && Environment.TickCount64 - _lvLastOk >= 5000)
+                CheckStillThere($"live view failing: {Gp.Describe(rc)}");
             if (_lvFailures >= 20 && !_lvReported && !_dead)
             {
                 _lvReported = true;
@@ -948,6 +966,7 @@ internal sealed partial class GpSession : ICameraSession
         }
         _lvFailures = 0;
         _lvReported = false;
+        _lvLastOk = Environment.TickCount64;
         _sink.LiveFrame(new LiveViewFrameHeader { W = w, H = h, Zoom = _zoom, ZoomRect = _zoom > 1 ? _zoomRect : null }, jpeg);
         return true;
     }
@@ -1105,6 +1124,7 @@ internal sealed partial class GpSession : ICameraSession
                 finally
                 {
                     _capturing = false;
+                    _lvLastOk = Environment.TickCount64;
                     // A shot is the biggest battery drain: look again once the camera has settled.
                     PollBatterySoon();
                 }
