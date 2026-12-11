@@ -41,6 +41,10 @@ internal sealed partial class GpSession : ICameraSession
     private Dictionary<string, Widget> _widgets = new(StringComparer.Ordinal);
     private Dictionary<string, CameraProperty> _lastProps = new(StringComparer.Ordinal);
     private bool _propsDirty;
+    /// <summary>Sony: after a setting change, re-read once more a little later (dependent settings settle slowly).</summary>
+    private bool _rereadAgain;
+    /// <summary>Lens model from the last capture's EXIF, for cameras that don't report the lens over USB (Sony).</summary>
+    private string? _exifLens;
     private long _dirtyAt;
     private long _lastReread;
     private long _lastDrain;
@@ -296,6 +300,12 @@ internal sealed partial class GpSession : ICameraSession
         if (!_propsDirty || now - _dirtyAt < 250 || now - _lastReread < minIntervalMs) return;
         _propsDirty = false;
         _lastReread = now;
+        if (_rereadAgain)
+        {
+            _rereadAgain = false;
+            _propsDirty = true;
+            _dirtyAt = now + 2500;
+        }
         try
         {
             ReadTree();
@@ -491,10 +501,10 @@ internal sealed partial class GpSession : ICameraSession
         if (_batteryValue != null && _batterySource != null)
         {
             var w = new Widget { Name = _batterySource, Label = def.Label, Type = Gp.GP_WIDGET_TEXT, ReadOnly = true, Value = _batteryValue };
-            return Build(w, def.Id, def.Label, def.Group, def.Map, true);
+            return Build(w, def.Id, def.Label, def.Group, MapOf(def), true);
         }
         var name = def.GpNames.FirstOrDefault(_widgets.ContainsKey);
-        return name == null ? null : Build(_widgets[name], def.Id, def.Label, def.Group, def.Map, def.ReadOnly);
+        return name == null ? null : Build(_widgets[name], def.Id, def.Label, def.Group, MapOf(def), def.ReadOnly);
     }
 
     private static bool Same(CameraProperty a, CameraProperty b) =>
@@ -682,6 +692,8 @@ internal sealed partial class GpSession : ICameraSession
     private static readonly HashSet<string> KnownGpNames =
         new(GpTables.Known.SelectMany(d => d.GpNames), StringComparer.Ordinal);
 
+    private GpTables.Mapper MapOf(GpTables.Def def) => _sony && def.Id == PropIds.AfMode ? GpTables.SonyAfMode : def.Map;
+
     private List<Built> BuildAll()
     {
         var list = new List<Built>();
@@ -694,8 +706,9 @@ internal sealed partial class GpSession : ICameraSession
             }
             var name = def.GpNames.FirstOrDefault(_widgets.ContainsKey);
             if (name == null) continue;
-            list.Add(Build(_widgets[name], def.Id, def.Label, def.Group, def.Map, def.ReadOnly));
+            list.Add(Build(_widgets[name], def.Id, def.Label, def.Group, MapOf(def), def.ReadOnly));
         }
+        if (_exifLens != null && !_widgets.ContainsKey("lensname")) list.Add(ExifLensProp());
         foreach (var w in _widgets.Values)
         {
             if (KnownGpNames.Contains(w.Name) || GpTables.Hidden.Contains(w.Name)) continue;
@@ -707,6 +720,16 @@ internal sealed partial class GpSession : ICameraSession
         }
         return list;
     }
+
+    private Built ExifLensProp() => new(new CameraProperty
+    {
+        Id = "lensName",
+        Label = "Lens",
+        Group = PropertyGroups.Other,
+        Value = _exifLens ?? "",
+        Options = [],
+        Readonly = true,
+    }, new Dictionary<string, string>(), "exif");
 
     private static Built Build(Widget w, string id, string label, string group, GpTables.Mapper map, bool forceReadOnly)
     {
@@ -778,7 +801,7 @@ internal sealed partial class GpSession : ICameraSession
             var w = ReadSingle(gpName) ?? throw new BridgeException($"Unknown property '{id}'");
             var label = def?.Label ?? (w.Label.Length > 0 ? w.Label : id);
             if (def?.ReadOnly == true || w.ReadOnly) throw new BridgeException($"{label} is read-only");
-            var map = def?.Map ?? (w.Type == Gp.GP_WIDGET_TOGGLE ? GpTables.Toggle : GpTables.Identity);
+            var map = (def != null ? MapOf(def) : null) ?? (w.Type == Gp.GP_WIDGET_TOGGLE ? GpTables.Toggle : GpTables.Identity);
             var built = Build(w, id, label, def?.Group ?? PropertyGroups.Other, map, false);
 
             string gpValue;
@@ -808,11 +831,13 @@ internal sealed partial class GpSession : ICameraSession
             }
             var prop = Build(after, id, label, def?.Group ?? GpTables.GroupForSection(after.Section) ?? PropertyGroups.Other, map, def?.ReadOnly ?? false).Prop;
             _lastProps[id] = prop;
-            if (gpName is "imageformat" or "imagequality" or "iso" or "shutterspeed" or "aperture" or "f-number" or "whitebalance" or "expprogram")
+            if (_sony || gpName is "imageformat" or "imagequality" or "iso" or "shutterspeed" or "aperture" or "f-number" or "whitebalance" or "expprogram")
             {
                 // Dependent settings (e.g. colorTemp availability, exposure comp range) may change: re-read soon.
+                // Sony values reach libgphoto2 about a second late, so wait for them there.
                 _propsDirty = true;
-                _dirtyAt = Environment.TickCount64;
+                _dirtyAt = Environment.TickCount64 + (_sony ? 1200 : 0);
+                _rereadAgain = _sony;
             }
             return prop;
         });
@@ -1111,6 +1136,18 @@ internal sealed partial class GpSession : ICameraSession
                 // A full-size 3:2 frame tells us the sensor size: use it as the zoom coordinate space.
                 _coordW = fw;
                 _coordH = fh;
+            }
+            if (!_widgets.ContainsKey("lensname") && Exif.LensModel(chosen.Bytes) is { } lens && lens != _exifLens)
+            {
+                // No lens property over USB (Sony): show the lens the camera wrote into the picture.
+                await _t.Invoke(() =>
+                {
+                    Log.Info($"gphoto2: lens (from EXIF) = {lens}");
+                    _exifLens = lens;
+                    var lp = ExifLensProp().Prop;
+                    _lastProps[lp.Id] = lp;
+                    _sink.PropertyChanged(lp);
+                }).ConfigureAwait(false);
             }
             Log.Info($"gphoto2: captured {chosen.Name} → {file} ({chosen.Bytes.Length:N0} bytes, {size.Value.Width}x{size.Value.Height}); " +
                      $"camera {shotMs} ms, total {sw.ElapsedMilliseconds} ms{(files.Count > 1 ? $", dropped {files.Count - 1} extra file(s)" : "")}");

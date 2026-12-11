@@ -124,7 +124,9 @@ internal static class GpTables
         ["Flash"] = "Flash",
         ["Manual"] = "Custom",
         ["Custom"] = "Custom",
+        ["Automatic"] = "Auto",
         ["Color Temperature"] = "Kelvin",
+        ["Choose Color Temperature"] = "Kelvin",
         ["Colour Temperature"] = "Kelvin",
         ["Kelvin"] = "Kelvin",
         ["PC-1"] = "PC-1", ["PC-2"] = "PC-2", ["PC-3"] = "PC-3",
@@ -203,11 +205,13 @@ internal static class GpTables
     };
 
     /// <summary>
-    /// Camera choices not offered in the app: Sony's "Multi Frame Noise Reduction" ISOs merge a burst of shots into one
-    /// (no use for stop motion, and the ISO up/down buttons would step into them).
+    /// Camera choices not offered in the app (unless current): Sony's "Multi Frame Noise Reduction" ISOs merge a burst of
+    /// shots into one (no use for stop motion, and the ISO up/down buttons would step into them), and Sony's brackets.
     /// </summary>
     public static bool SkipChoice(string gpName, string choice) =>
-        gpName == "iso" && choice.Contains("Multi Frame", StringComparison.OrdinalIgnoreCase);
+        (gpName == "iso" && choice.Contains("Multi Frame", StringComparison.OrdinalIgnoreCase))
+        // Sony lists ~120 exposure / WB / DRO / focus brackets as drive modes; each shot saves several files.
+        || (gpName == "capturemode" && choice.Contains("Bracket", StringComparison.OrdinalIgnoreCase));
 
     /// <summary>True for combinations that save two files ("RAW + L").</summary>
     public static bool IsCombo(string gpQuality) => gpQuality.Contains('+');
@@ -217,6 +221,9 @@ internal static class GpTables
     public static readonly Mapper DriveMode = Dict(new(StringComparer.OrdinalIgnoreCase)
     {
         ["Single"] = "Single shooting",
+        ["Single Shot"] = "Single shooting",
+        ["Self Timer 10 Sec."] = "Self-timer: 10 sec",
+        ["Self Timer 2 Sec."] = "Self-timer: 2 sec",
         ["Continuous"] = "Continuous shooting",
         ["Continuous high speed"] = "High-speed continuous",
         ["Continuous low speed"] = "Low-speed continuous",
@@ -237,6 +244,14 @@ internal static class GpTables
         ["Manual"] = "MF",
         ["MF"] = "MF",
     });
+
+    /// <summary>Sony focus modes: "Automatic" is AF-S (single-shot AF) on these bodies.</summary>
+    public static readonly Mapper SonyAfMode = gp => gp.Trim() switch
+    {
+        "Automatic" => new PropertyOption("AF-S", "AF-S"),
+        "Manual" => new PropertyOption("MF", "MF"),
+        var s => new PropertyOption(s, s),
+    };
 
     public static readonly Mapper MeteringMode = Dict(new(StringComparer.OrdinalIgnoreCase)
     {
@@ -280,7 +295,7 @@ internal static class GpTables
         new(PropIds.DriveMode, "Drive mode", PropertyGroups.Drive, ["drivemode", "capturemode"], DriveMode),
         new(PropIds.AeMode, "Shooting mode", PropertyGroups.Other, ["autoexposuremode", "expprogram"], AeMode, ReadOnly: true),
         new(PropIds.BatteryLevel, "Battery", PropertyGroups.Other, ["batterylevel"], Identity, ReadOnly: true),
-        new(PropIds.AvailableShots, "Shots left", PropertyGroups.Other, ["availableshots"], Identity, ReadOnly: true),
+        new(PropIds.AvailableShots, "Shots left", PropertyGroups.Other, ["availableshots", "d249"], Identity, ReadOnly: true),
         new("lensName", "Lens", PropertyGroups.Other, ["lensname"], Identity, ReadOnly: true),
         // Useful extras, exposed under their gphoto2 names.
         new("aeb", "Exposure bracketing", PropertyGroups.Exposure, ["aeb"], Identity),
