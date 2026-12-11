@@ -18,6 +18,8 @@ import { addLensStep, clampCenter, focusSettleMs, homeStepCount, planHomeAndRepl
 
 const drivers: CameraDriver[] = [bridgeDriver, webcamDriver]
 const LAST_CAMERA_KEY = 'mrow.lastCameraId'
+/** "driver|name" of the last camera: finds it again when its id changed (gphoto2 ids hold the USB port). */
+const LAST_CAMERA_NAME_KEY = 'mrow.lastCameraName'
 
 /**
  * Lens position tracking for focus drive. Camera SDKs have no absolute focus position, so the lens is homed
@@ -86,11 +88,20 @@ function readLastId(): string | null {
   }
 }
 
-function writeLastId(id: string): void {
+function writeLastId(id: string, info?: CameraInfo): void {
   try {
     localStorage.setItem(LAST_CAMERA_KEY, id)
+    if (info) localStorage.setItem(LAST_CAMERA_NAME_KEY, `${info.driver}|${info.name}`)
   } catch {
     /* ignore */
+  }
+}
+
+function readLastName(): string | null {
+  try {
+    return localStorage.getItem(LAST_CAMERA_NAME_KEY)
+  } catch {
+    return null
   }
 }
 
@@ -119,6 +130,13 @@ function maybeAutoConnect(): void {
   const last = readLastId()
   if (last && ok(last) && s.cameras.some((c) => c.id === last)) {
     void cameraActions.connect(last, { auto: true })
+    return
+  }
+  // Same camera on a new id (plugged back in: gphoto2 ids follow the USB port).
+  const lastName = readLastName()
+  const again = lastName ? s.cameras.filter((c) => `${c.driver}|${c.name}` === lastName) : []
+  if (again.length === 1 && ok(again[0].id)) {
+    void cameraActions.connect(again[0].id, { auto: true })
     return
   }
   // Wait until the bridge had its chance to list tethered cameras, otherwise a laptop webcam
@@ -324,7 +342,7 @@ export const cameraActions = {
       if (gen !== generation) return
       store().set({ connected: info, properties: props, lvZoom: 1, lvZoomCenter: { x: 0.5, y: 0.5 } })
       useLensStore.getState().set({ pos: null })
-      writeLastId(cameraId)
+      writeLastId(cameraId, info)
       if (info.caps.liveView) {
         try {
           await driver.startLiveView()
